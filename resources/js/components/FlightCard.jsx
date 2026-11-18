@@ -1,124 +1,115 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Plane, AlertTriangle, ArrowRight, Info, CheckCircle2, RotateCcw } from 'lucide-react';
+import { Plane, ArrowRight, Info, CheckCircle2, AlertCircle } from 'lucide-react';
 import { formatRupiah } from '../utils/formatters';
-import Badge from './ui/Badge';
-import Button from './ui/Button';
 import FlightDetailModal from './FlightDetailModal';
 import AirlineLogo from './AirlineLogo';
 
-export default function FlightCard({ flight, index = 0, onSelectFlight }) {
-    const [isHovered, setIsHovered] = useState(false);
+export default function FlightCard({
+    flight,
+    index = 0,
+    passengerCount = 1,
+    showTotalPrice = false,
+    onSelectFlight
+}) {
     const [detailOpen, setDetailOpen] = useState(false);
+    const [isHovered, setIsHovered] = useState(false);
 
-    // Stagger animation for card entrance
-    const delay = Math.min(index, 6) * 0.04;
+    const delay = Math.min(index, 6) * 0.035;
     const isLowSeats = flight.seats_left <= 5;
+
+    // Unit vs Total price calculation
+    const unitPrice = flight.price || 0;
+    const displayPrice = showTotalPrice ? unitPrice * passengerCount : unitPrice;
+
+    // Transit details
+    const isTransit = !!flight.transit_airport_id;
+    const transitInfo = isTransit
+        ? `Transit ${Math.floor((flight.transit_duration_minutes || 60) / 60)}j ${(flight.transit_duration_minutes || 60) % 60}m di ${flight.transit_airport?.iata_code || 'SUB'}`
+        : 'Langsung';
 
     return (
         <>
             <motion.div
-                initial={{ opacity: 0, y: 15 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4, delay, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.25, delay, ease: [0.2, 0, 0, 1] }}
                 onMouseEnter={() => setIsHovered(true)}
                 onMouseLeave={() => setIsHovered(false)}
-                className="group relative bg-white rounded-[20px] border border-[#CBD5E1]/70 hover:border-[#F26A21]/60 shadow-sm hover:shadow-lg transition-all duration-300 overflow-hidden flex flex-col md:flex-row"
+                className="group relative bg-cloud-0 rounded-xl border border-cloud-200 hover:border-sky-300 shadow-[0_1px_3px_rgba(15,60,105,0.06)] hover:shadow-[0_4px_16px_rgba(15,60,105,0.1)] transition-all duration-200 p-4 sm:p-5 flex flex-col md:flex-row items-stretch justify-between gap-4"
             >
-                {/* Airline Color Accent Strip */}
-                <div
-                    className="w-full md:w-3 h-2 md:h-auto shrink-0 transition-all duration-300"
-                    style={{ backgroundColor: flight.airline?.brand_color || '#0E2A47' }}
-                />
-
-                {/* Main Flight Info */}
-                <div className="flex-1 p-4 sm:p-6 flex flex-col justify-between gap-4 sm:gap-6">
-                    {/* Airline & Flight Number header */}
-                    <div className="flex items-center justify-between">
+                {/* Left/Middle Content */}
+                <div className="flex-1 flex flex-col justify-between gap-4">
+                    {/* Header: Airline, Flight Number, Aircraft, Status Badges */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cloud-100 pb-3">
                         <div className="flex items-center gap-3">
-                            <AirlineLogo airline={flight.airline} size="md" />
+                            <AirlineLogo airline={flight.airline} size="sm" />
                             <div>
-                                <h3 className="font-bold text-base text-[#0E2A47] leading-tight">
+                                <h3 className="font-semibold text-sm sm:text-base text-sky-950 leading-tight">
                                     {flight.airline?.name}
                                 </h3>
-                                <div className="flex items-center gap-2 mt-0.5">
-                                    <span className="font-mono text-xs font-semibold text-[#5B6B7B]">
-                                        {flight.flight_number}
-                                    </span>
-                                    <span className="text-gray-300">•</span>
-                                    <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md flex items-center gap-1">
-                                        <CheckCircle2 className="w-3 h-3" />
-                                        Bisa Reschedule
+                                <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-cloud-600">
+                                    <span className="font-mono font-medium">{flight.flight_number}</span>
+                                    <span className="font-sans text-[11px] bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded font-medium">
+                                        {flight.aircraft_type || 'Boeing 737-800'}
                                     </span>
                                 </div>
                             </div>
                         </div>
 
-                        {/* Low seats badge */}
-                        {isLowSeats && (
-                            <Badge variant="warning" size="sm" dot>
-                                Sisa {flight.seats_left} kursi
-                            </Badge>
-                        )}
+                        {/* Badges: Low Seats & Reschedule */}
+                        <div className="flex items-center gap-2">
+                            {isLowSeats && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-beacon-bg text-beacon-ink border border-beacon/30 px-2 py-0.5 rounded-full">
+                                    <AlertCircle className="w-3 h-3 text-beacon" />
+                                    Sisa {flight.seats_left} kursi
+                                </span>
+                            )}
+                            <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-go bg-go-bg px-2 py-0.5 rounded-full">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Bagasi 20 kg
+                            </span>
+                        </div>
                     </div>
 
-                    {/* Schedule & Flight Route */}
-                    <div className="grid grid-cols-7 items-center gap-3 py-1">
+                    {/* Schedule: Departure, Duration, Arrival */}
+                    <div className="grid grid-cols-7 items-center gap-2 py-1">
                         {/* Departure */}
                         <div className="col-span-2 text-left">
-                            <span className="font-mono tabular-nums text-2xl sm:text-3xl font-extrabold text-[#0E2A47]">
+                            <span className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-sky-950">
                                 {flight.local_departure_time}
                             </span>
-                            <div className="mt-1">
-                                <span className="font-mono font-bold text-sm text-[#0E2A47] mr-1.5">
+                            <div className="mt-0.5">
+                                <span className="font-mono font-bold text-xs sm:text-sm text-sky-950 mr-1">
                                     {flight.origin?.iata_code}
                                 </span>
-                                <span className="text-xs text-[#5B6B7B] truncate block sm:inline font-medium">
+                                <span className="text-xs text-cloud-600 truncate block sm:inline">
                                     {flight.origin?.city}
                                 </span>
                             </div>
                         </div>
 
-                        {/* Duration Line with Plane Animation */}
-                        <div className="col-span-3 flex flex-col items-center justify-center px-2">
-                            <span className="text-[11px] font-semibold text-[#5B6B7B] mb-1.5 tabular-nums">
-                                {Math.floor(flight.duration_minutes / 60)}j {flight.duration_minutes % 60}m (Langsung)
+                        {/* Duration Line with Flight Progress */}
+                        <div className="col-span-3 flex flex-col items-center justify-center px-1">
+                            <span className="text-[11px] font-medium text-cloud-600 mb-1 tabular-nums text-center">
+                                {Math.floor(flight.duration_minutes / 60)}j {flight.duration_minutes % 60}m · {transitInfo}
                             </span>
 
                             <div className="relative w-full flex items-center justify-center">
-                                {/* Dotted route bar */}
-                                <div className="w-full h-0.5 border-b-2 border-dashed border-[#CBD5E1]" />
-
-                                {/* Glowing Contrail Trail on Hover */}
-                                <motion.div
-                                    className="absolute left-0 h-0.5 bg-gradient-to-r from-transparent via-[#0284C7] to-[#F26A21] rounded-full"
-                                    initial={{ width: '0%' }}
-                                    animate={{ width: isHovered ? '65%' : '0%' }}
-                                    transition={{ duration: 0.45, ease: 'easeOut' }}
-                                />
-
-                                {/* Small plane sliding forward with banking rotation on card hover */}
+                                <div className="w-full h-0.5 border-b border-dashed border-cloud-300" />
                                 <motion.div
                                     className="absolute"
-                                    animate={{
-                                        x: isHovered ? 32 : 0,
-                                        scale: isHovered ? 1.15 : 1,
-                                        rotate: isHovered ? 15 : 0
-                                    }}
-                                    transition={{ type: 'spring', stiffness: 280, damping: 20 }}
+                                    animate={{ x: isHovered ? 6 : 0 }}
+                                    transition={{ duration: 0.2 }}
                                 >
-                                    <div className={`w-6 h-6 rounded-full flex items-center justify-center shadow-xs transition-colors duration-300 ${
-                                        isHovered ? 'bg-[#F26A21] text-white shadow-md' : 'bg-[#CFE5F5] text-[#0E2A47]'
-                                    }`}>
-                                        <Plane className={`w-3.5 h-3.5 ${isHovered ? 'fill-white text-white rotate-45' : 'fill-[#0E2A47]'}`} />
-                                    </div>
+                                    <Plane className="w-3.5 h-3.5 rotate-45 text-sky-600 fill-sky-600" />
                                 </motion.div>
                             </div>
 
                             <button
                                 type="button"
                                 onClick={() => setDetailOpen(true)}
-                                className="mt-2 text-[11px] font-bold text-[#0E2A47] hover:text-[#F26A21] flex items-center gap-1 transition-colors cursor-pointer"
+                                className="mt-1.5 text-[11px] font-medium text-sky-600 hover:text-sky-700 flex items-center gap-1 transition-colors cursor-pointer"
                             >
                                 <Info className="w-3 h-3" />
                                 <span>Detail & Fasilitas</span>
@@ -127,14 +118,14 @@ export default function FlightCard({ flight, index = 0, onSelectFlight }) {
 
                         {/* Arrival */}
                         <div className="col-span-2 text-right">
-                            <span className="font-mono tabular-nums text-2xl sm:text-3xl font-extrabold text-[#0E2A47]">
+                            <span className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-sky-950">
                                 {flight.local_arrival_time}
                             </span>
-                            <div className="mt-1">
-                                <span className="font-mono font-bold text-sm text-[#0E2A47] mr-1.5">
+                            <div className="mt-0.5">
+                                <span className="font-mono font-bold text-xs sm:text-sm text-sky-950 mr-1">
                                     {flight.destination?.iata_code}
                                 </span>
-                                <span className="text-xs text-[#5B6B7B] truncate block sm:inline font-medium">
+                                <span className="text-xs text-cloud-600 truncate block sm:inline">
                                     {flight.destination?.city}
                                 </span>
                             </div>
@@ -142,42 +133,32 @@ export default function FlightCard({ flight, index = 0, onSelectFlight }) {
                     </div>
                 </div>
 
-                {/* Perforated Divider (Boarding Pass Ticket Stub) */}
-                <div className="relative flex md:flex-col items-center justify-center">
-                    <div className="hidden md:block w-px h-full border-r-2 border-dashed border-[#CBD5E1]" />
-                    <div className="md:hidden w-full h-px border-b-2 border-dashed border-[#CBD5E1]" />
-
-                    {/* Notches */}
-                    <div className="hidden md:block absolute -top-3 w-6 h-6 bg-[#F6F8FA] rounded-full" />
-                    <div className="hidden md:block absolute -bottom-3 w-6 h-6 bg-[#F6F8FA] rounded-full" />
-                </div>
-
-                {/* Right Fare & Action Stub */}
-                <div className="w-full md:w-60 p-4 sm:p-6 bg-[#F6F8FA]/80 flex flex-row md:flex-col justify-between items-center md:items-end text-left md:text-right shrink-0 gap-3">
+                {/* Right Action Column */}
+                <div className="w-full md:w-56 pt-3 md:pt-0 md:pl-5 border-t md:border-t-0 md:border-l border-cloud-200 flex flex-row md:flex-col justify-between items-center md:items-end text-left md:text-right shrink-0 gap-3">
                     <div>
-                        <span className="text-[11px] sm:text-xs text-[#5B6B7B] font-semibold block">Harga per orang</span>
-                        <p className="font-mono tabular-nums text-xl sm:text-2xl font-black text-[#F26A21] mt-0.5">
-                            {formatRupiah(flight.price)}
+                        <span className="text-[11px] text-cloud-600 font-medium block">
+                            {showTotalPrice ? `Total ${passengerCount} Penumpang` : 'Harga per orang'}
+                        </span>
+                        <p className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-sky-950 mt-0.5">
+                            {formatRupiah(displayPrice)}
                         </p>
-                        <span className="text-[10px] sm:text-[11px] text-[#5B6B7B] font-medium hidden sm:inline">Termasuk pajak</span>
+                        <span className="text-[10px] text-cloud-600 hidden sm:block">
+                            Sudah termasuk PJP2U & PPN
+                        </span>
                     </div>
 
-                    <div className="w-auto md:w-full">
-                        <Button
-                            id={`btn-select-flight-${flight.id}`}
-                            variant="primary"
-                            size="md"
-                            className="px-5 py-2.5 sm:w-full justify-center whitespace-nowrap"
-                            onClick={() => onSelectFlight(flight)}
-                        >
-                            <span>Pilih Tiket</span>
-                            <ArrowRight className="w-4 h-4 ml-1" />
-                        </Button>
-                    </div>
+                    <button
+                        type="button"
+                        id={`btn-select-flight-${flight.id}`}
+                        onClick={() => onSelectFlight(flight)}
+                        className="px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 shadow-sm active:scale-95 cursor-pointer whitespace-nowrap"
+                    >
+                        <span>Pilih Tiket</span>
+                        <ArrowRight className="w-4 h-4" />
+                    </button>
                 </div>
             </motion.div>
 
-            {/* Flight Detail & Facility Modal */}
             <FlightDetailModal
                 isOpen={detailOpen}
                 onClose={() => setDetailOpen(false)}

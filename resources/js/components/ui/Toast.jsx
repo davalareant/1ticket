@@ -22,30 +22,30 @@ export function ToastProvider({ children }) {
     return (
         <ToastContext.Provider value={{ showToast }}>
             {children}
-            <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+            <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none font-sans">
                 <AnimatePresence>
                     {toasts.map((toast) => (
                         <motion.div
                             key={toast.id}
-                            initial={{ opacity: 0, y: 20, scale: 0.95 }}
+                            initial={{ opacity: 0, y: 15, scale: 0.96 }}
                             animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                            transition={{ duration: 0.2 }}
-                            className={`pointer-events-auto p-4 rounded-[12px] shadow-lg border flex items-center justify-between gap-3 text-sm font-semibold ${
+                            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+                            transition={{ duration: 0.15 }}
+                            className={`pointer-events-auto p-3.5 rounded-xl shadow-card border flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold ${
                                 toast.type === 'success'
-                                    ? 'bg-[#0E2A47] text-white border-emerald-500/40'
+                                    ? 'bg-sky-950 text-white border-go/40'
                                     : toast.type === 'error'
-                                    ? 'bg-[#DC2626] text-white border-red-700'
-                                    : 'bg-white text-[#0E2A47] border-[#CBD5E1]'
+                                    ? 'bg-stop text-white border-stop/40'
+                                    : 'bg-cloud-0 text-sky-950 border-cloud-200'
                             }`}
                         >
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex items-center gap-2">
                                 {toast.type === 'success' ? (
-                                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                                    <CheckCircle2 className="w-4 h-4 text-go shrink-0" />
                                 ) : toast.type === 'error' ? (
-                                    <AlertCircle className="w-5 h-5 text-red-200 shrink-0" />
+                                    <AlertCircle className="w-4 h-4 text-white shrink-0" />
                                 ) : (
-                                    <Info className="w-5 h-5 text-[#F26A21] shrink-0" />
+                                    <Info className="w-4 h-4 text-sky-600 shrink-0" />
                                 )}
                                 <span>{toast.message}</span>
                             </div>
@@ -55,7 +55,7 @@ export function ToastProvider({ children }) {
                                 onClick={() => removeToast(toast.id)}
                                 className="text-white/60 hover:text-white cursor-pointer"
                             >
-                                <X className="w-4 h-4" />
+                                <X className="w-3.5 h-3.5" />
                             </button>
                         </motion.div>
                     ))}
@@ -65,4 +65,10 @@ export function ToastProvider({ children }) {
     );
 }
 
-export const useToast = () => useContext(ToastContext);
+export const useToast = () => {
+    const context = useContext(ToastContext);
+    if (!context) {
+        return { showToast: (msg) => console.log(msg) };
+    }
+    return context;
+};

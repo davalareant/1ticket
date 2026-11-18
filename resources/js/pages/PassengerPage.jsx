@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useBooking } from '../context/BookingContext';
-import Stepper from '../components/Stepper';
+import RunwayStepper from '../components/aviation/RunwayStepper';
+import PriceBar from '../components/PriceBar';
 import AirlineLogo from '../components/AirlineLogo';
-import { User, Phone, Mail, Shield, ArrowRight, Plane, AlertCircle, Sparkles } from 'lucide-react';
+import { Mail, ArrowRight, Plane, Copy, Check } from 'lucide-react';
 import { formatRupiah } from '../utils/formatters';
 
 export default function PassengerPage() {
@@ -13,6 +14,23 @@ export default function PassengerPage() {
     const navigate = useNavigate();
 
     const [errors, setErrors] = useState({});
+    const [copiedIndex, setCopiedIndex] = useState(null);
+
+    // Load draft from sessionStorage on mount
+    useEffect(() => {
+        try {
+            const savedDraft = sessionStorage.getItem('1tiket_passenger_draft');
+            if (savedDraft) {
+                const parsed = JSON.parse(savedDraft);
+                if (parsed.contact) setContact(parsed.contact);
+                if (parsed.passengers && Array.isArray(parsed.passengers) && parsed.passengers.length === passengers.length) {
+                    setPassengers(parsed.passengers);
+                }
+            }
+        } catch {
+            // fallback gracefully
+        }
+    }, []);
 
     // Autofill contact from logged in user account
     useEffect(() => {
@@ -28,8 +46,8 @@ export default function PassengerPage() {
                     const next = [...prev];
                     next[0] = {
                         ...next[0],
-                        full_name: user.name || 'Budi Santoso',
-                        id_number: next[0].id_number || '3171012345670001',
+                        full_name: user.name || '',
+                        is_mononym: false,
                     };
                     return next;
                 }
@@ -37,6 +55,15 @@ export default function PassengerPage() {
             });
         }
     }, [user]);
+
+    // Save draft to sessionStorage when values change
+    useEffect(() => {
+        try {
+            sessionStorage.setItem('1tiket_passenger_draft', JSON.stringify({ contact, passengers }));
+        } catch {
+            // ignore
+        }
+    }, [contact, passengers]);
 
     // Check if flight is chosen
     if (!selectedFlight) {
@@ -60,18 +87,21 @@ export default function PassengerPage() {
         setContact((prev) => ({ ...prev, [field]: value }));
     };
 
+    const copyContactToPassenger = (index) => {
+        handlePassengerChange(index, 'full_name', contact.name);
+        setCopiedIndex(index);
+        setTimeout(() => setCopiedIndex(null), 1500);
+    };
+
     const validate = () => {
         const errs = {};
-        if (!contact.name.trim()) errs.contact_name = 'Nama kontak wajib diisi.';
-        if (!contact.email.trim()) errs.contact_email = 'Email kontak wajib diisi.';
-        if (!contact.phone.trim()) errs.contact_phone = 'Nomor telepon kontak wajib diisi.';
+        if (!contact.name?.trim()) errs.contact_name = 'Nama kontak wajib diisi.';
+        if (!contact.email?.trim()) errs.contact_email = 'Email kontak wajib diisi.';
+        if (!contact.phone?.trim()) errs.contact_phone = 'Nomor telepon kontak wajib diisi.';
 
         passengers.forEach((p, idx) => {
             if (!p.full_name?.trim()) {
                 errs[`pass_${idx}_name`] = `Nama lengkap penumpang ${idx + 1} wajib diisi.`;
-            }
-            if (!p.id_number?.trim()) {
-                errs[`pass_${idx}_id`] = `Nomor identitas (NIK/Paspor) penumpang ${idx + 1} wajib diisi.`;
             }
         });
 
@@ -80,42 +110,42 @@ export default function PassengerPage() {
     };
 
     const handleSubmit = (e) => {
-        e.preventDefault();
+        if (e) e.preventDefault();
         if (validate()) {
             navigate('/pesan/kursi');
         }
     };
 
-    return (
-        <div className="min-h-screen bg-[#F6F8FA] pb-24">
-            {/* Booking Stepper */}
-            <div className="bg-white border-b border-[#CBD5E1]/60">
-                <Stepper currentStep={1} />
-            </div>
+    const totalAmount = (selectedFlight.price || 0) * passengers.length;
 
-            <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-8">
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+    return (
+        <div className="min-h-screen bg-sky-25 pb-32">
+            {/* Runway Stepper */}
+            <RunwayStepper currentStep={1} />
+
+            <div className="max-w-5xl mx-auto px-4 sm:px-6">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                     {/* Left Form: Contact & Passengers */}
-                    <div className="lg:col-span-8 space-y-6">
-                        <form onSubmit={handleSubmit} className="space-y-6">
+                    <div className="lg:col-span-8 space-y-5">
+                        <form onSubmit={handleSubmit} className="space-y-5">
                             {/* Contact Details Card */}
-                            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#CBD5E1]/70 shadow-sm">
-                                <div className="flex items-center gap-3 pb-4 border-b border-[#E2E8F0]">
-                                    <div className="w-10 h-10 rounded-xl bg-[#CFE5F5] text-[#0E2A47] flex items-center justify-center">
-                                        <Mail className="w-5 h-5 text-[#0E2A47]" />
+                            <div className="bg-cloud-0 rounded-xl p-5 sm:p-6 border border-cloud-200 shadow-sm">
+                                <div className="flex items-center gap-3 pb-3 border-b border-cloud-100">
+                                    <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center">
+                                        <Mail className="w-4 h-4" />
                                     </div>
                                     <div>
-                                        <h3 className="text-lg font-bold text-[#0E2A47]">Data Kontak Pemesan</h3>
-                                        <p className="text-xs text-[#5B6B7B]">
-                                            E-ticket dan bukti pesanan akan dikirimkan ke kontak ini (terisi otomatis dari akun Anda).
+                                        <h3 className="text-base font-bold text-sky-950 font-display">Data Kontak Pemesan</h3>
+                                        <p className="text-xs text-cloud-600">
+                                            E-ticket dan notifikasi penerbangan akan dikirimkan ke kontak ini.
                                         </p>
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-5">
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-4">
                                     <div>
-                                        <label className="block text-xs font-bold uppercase tracking-wider text-[#5B6B7B] mb-1.5">
-                                            Nama Lengkap
+                                        <label className="block text-xs font-semibold text-cloud-700 mb-1">
+                                            Nama Lengkap Kontak <span className="text-stop">*</span>
                                         </label>
                                         <input
                                             type="text"
@@ -123,16 +153,16 @@ export default function PassengerPage() {
                                             value={contact.name}
                                             onChange={(e) => handleContactChange('name', e.target.value)}
                                             required
-                                            className="w-full h-12 px-4 bg-[#F6F8FA] border border-[#CBD5E1] rounded-xl text-sm font-semibold text-[#0E2A47] focus:ring-2 focus:ring-[#F26A21] focus:outline-none"
+                                            className="w-full h-10 px-3 bg-cloud-0 border border-cloud-300 rounded-lg text-sm text-sky-950 focus-ring"
                                         />
                                         {errors.contact_name && (
-                                            <p className="text-xs text-red-500 mt-1">{errors.contact_name}</p>
+                                            <p className="text-xs text-stop mt-1">{errors.contact_name}</p>
                                         )}
                                     </div>
 
                                     <div>
-                                        <label className="block text-xs font-bold uppercase tracking-wider text-[#5B6B7B] mb-1.5">
-                                            Alamat Email
+                                        <label className="block text-xs font-semibold text-cloud-700 mb-1">
+                                            Email Kontak <span className="text-stop">*</span>
                                         </label>
                                         <input
                                             type="email"
@@ -140,16 +170,16 @@ export default function PassengerPage() {
                                             value={contact.email}
                                             onChange={(e) => handleContactChange('email', e.target.value)}
                                             required
-                                            className="w-full h-12 px-4 bg-[#F6F8FA] border border-[#CBD5E1] rounded-xl text-sm font-semibold text-[#0E2A47] focus:ring-2 focus:ring-[#F26A21] focus:outline-none"
+                                            className="w-full h-10 px-3 bg-cloud-0 border border-cloud-300 rounded-lg text-sm text-sky-950 focus-ring"
                                         />
                                         {errors.contact_email && (
-                                            <p className="text-xs text-red-500 mt-1">{errors.contact_email}</p>
+                                            <p className="text-xs text-stop mt-1">{errors.contact_email}</p>
                                         )}
                                     </div>
 
                                     <div>
-                                        <label className="block text-xs font-bold uppercase tracking-wider text-[#5B6B7B] mb-1.5">
-                                            Nomor Telepon
+                                        <label className="block text-xs font-semibold text-cloud-700 mb-1">
+                                            Nomor Telepon <span className="text-stop">*</span>
                                         </label>
                                         <input
                                             type="tel"
@@ -157,30 +187,28 @@ export default function PassengerPage() {
                                             value={contact.phone}
                                             onChange={(e) => handleContactChange('phone', e.target.value)}
                                             required
-                                            className="w-full h-12 px-4 bg-[#F6F8FA] border border-[#CBD5E1] rounded-xl text-sm font-semibold text-[#0E2A47] focus:ring-2 focus:ring-[#F26A21] focus:outline-none"
+                                            className="w-full h-10 px-3 bg-cloud-0 border border-cloud-300 rounded-lg text-sm text-sky-950 focus-ring"
                                         />
                                         {errors.contact_phone && (
-                                            <p className="text-xs text-red-500 mt-1">{errors.contact_phone}</p>
+                                            <p className="text-xs text-stop mt-1">{errors.contact_phone}</p>
                                         )}
                                     </div>
                                 </div>
                             </div>
 
-                            {/* Passenger Forms */}
+                            {/* Passenger Cards */}
                             {passengers.map((p, idx) => (
-                                <div key={idx} className="bg-white rounded-3xl p-6 sm:p-8 border border-[#CBD5E1]/70 shadow-sm space-y-4">
-                                    <div className="flex items-center justify-between pb-4 border-b border-[#E2E8F0]">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-xl bg-[#0E2A47] text-white flex items-center justify-center font-bold text-sm">
+                                <div key={idx} className="bg-cloud-0 rounded-xl p-5 sm:p-6 border border-cloud-200 shadow-sm space-y-4">
+                                    <div className="flex items-center justify-between pb-3 border-b border-cloud-100">
+                                        <div className="flex items-center gap-2.5">
+                                            <div className="w-7 h-7 rounded-lg bg-sky-600 text-white flex items-center justify-center font-bold text-xs">
                                                 {idx + 1}
                                             </div>
                                             <div>
-                                                <h3 className="text-lg font-bold text-[#0E2A47]">
-                                                    Data Penumpang {idx + 1}
+                                                <h3 className="text-sm sm:text-base font-bold text-sky-950 font-display">
+                                                    Penumpang {idx + 1}
                                                 </h3>
-                                                <p className="text-xs text-[#5B6B7B]">
-                                                    Pastikan nama sesuai dengan KTP / Paspor
-                                                </p>
+                                                <span className="text-[11px] text-cloud-600">Sesuai KTP / Paspor</span>
                                             </div>
                                         </div>
 
@@ -188,36 +216,30 @@ export default function PassengerPage() {
                                             {idx === 0 && (
                                                 <button
                                                     type="button"
-                                                    onClick={() => {
-                                                        handlePassengerChange(0, 'full_name', contact.name);
-                                                        if (user?.id_number) {
-                                                            handlePassengerChange(0, 'id_number', user.id_number);
-                                                        }
-                                                    }}
-                                                    className="text-[11px] font-bold text-[#0E2A47] hover:text-[#F26A21] bg-[#CFE5F5]/70 hover:bg-[#CFE5F5] px-3 py-1 rounded-xl transition-all cursor-pointer flex items-center gap-1 shadow-2xs"
+                                                    onClick={() => copyContactToPassenger(0)}
+                                                    className="text-xs font-medium text-sky-600 hover:text-sky-700 bg-sky-50 px-2.5 py-1 rounded-md transition-colors flex items-center gap-1 cursor-pointer border border-sky-100"
                                                 >
-                                                    <Sparkles className="w-3.5 h-3.5 text-[#F26A21]" />
-                                                    <span className="hidden sm:inline">Sama dengan Kontak</span>
-                                                    <span className="sm:hidden">Salin Kontak</span>
+                                                    {copiedIndex === 0 ? <Check className="w-3 h-3 text-go" /> : <Copy className="w-3 h-3" />}
+                                                    <span>{copiedIndex === 0 ? 'Tersalin' : 'Sama dengan Pemesan'}</span>
                                                 </button>
                                             )}
-                                            <span className="text-xs font-bold text-[#F26A21] bg-orange-50 px-3 py-1 rounded-full">
+                                            <span className="text-[11px] font-semibold text-sky-700 bg-sky-50 px-2 py-0.5 rounded">
                                                 Dewasa
                                             </span>
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 pt-2">
+                                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 pt-1">
                                         {/* Title / Gelar */}
                                         <div className="sm:col-span-3">
-                                            <label className="block text-xs font-bold uppercase tracking-wider text-[#5B6B7B] mb-1.5">
+                                            <label className="block text-xs font-semibold text-cloud-700 mb-1">
                                                 Gelar
                                             </label>
                                             <select
                                                 id={`select-title-${idx}`}
                                                 value={p.title || 'Tn'}
                                                 onChange={(e) => handlePassengerChange(idx, 'title', e.target.value)}
-                                                className="w-full h-12 px-4 bg-[#F6F8FA] border border-[#CBD5E1] rounded-xl text-sm font-semibold text-[#0E2A47] focus:ring-2 focus:ring-[#F26A21] focus:outline-none cursor-pointer"
+                                                className="w-full h-10 px-3 bg-cloud-0 border border-cloud-300 rounded-lg text-sm text-sky-950 focus-ring cursor-pointer"
                                             >
                                                 <option value="Tn">Tn. (Tuan)</option>
                                                 <option value="Ny">Ny. (Nyonya)</option>
@@ -226,9 +248,9 @@ export default function PassengerPage() {
                                         </div>
 
                                         {/* Full Name */}
-                                        <div className="sm:col-span-5">
-                                            <label className="block text-xs font-bold uppercase tracking-wider text-[#5B6B7B] mb-1.5">
-                                                Nama Lengkap
+                                        <div className="sm:col-span-9">
+                                            <label className="block text-xs font-semibold text-cloud-700 mb-1">
+                                                Nama Lengkap Sesuai Identitas <span className="text-stop">*</span>
                                             </label>
                                             <input
                                                 type="text"
@@ -237,44 +259,53 @@ export default function PassengerPage() {
                                                 value={p.full_name || ''}
                                                 onChange={(e) => handlePassengerChange(idx, 'full_name', e.target.value)}
                                                 required
-                                                className="w-full h-12 px-4 bg-[#F6F8FA] border border-[#CBD5E1] rounded-xl text-sm font-semibold text-[#0E2A47] focus:ring-2 focus:ring-[#F26A21] focus:outline-none"
+                                                className="w-full h-10 px-3 bg-cloud-0 border border-cloud-300 rounded-lg text-sm text-sky-950 focus-ring"
                                             />
                                             {errors[`pass_${idx}_name`] && (
-                                                <p className="text-xs text-red-500 mt-1">{errors[`pass_${idx}_name`]}</p>
+                                                <p className="text-xs text-stop mt-1">{errors[`pass_${idx}_name`]}</p>
                                             )}
+
+                                            {/* Mononym Checkbox */}
+                                            <label className="flex items-center gap-2 mt-2 cursor-pointer text-xs text-cloud-600">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={!!p.is_mononym}
+                                                    onChange={(e) => handlePassengerChange(idx, 'is_mononym', e.target.checked)}
+                                                    className="w-4 h-4 rounded text-sky-600 border-cloud-300 focus:ring-sky-500"
+                                                />
+                                                <span>Penumpang hanya memiliki satu nama (Mononim)</span>
+                                            </label>
                                         </div>
 
-                                        {/* ID Number / NIK */}
-                                        <div className="sm:col-span-4">
-                                            <label className="block text-xs font-bold uppercase tracking-wider text-[#5B6B7B] mb-1.5">
-                                                No. KTP / Paspor
+                                        {/* Optional NIK / Passport */}
+                                        <div className="sm:col-span-12">
+                                            <label className="block text-xs font-semibold text-cloud-700 mb-1">
+                                                Nomor KTP / Paspor <span className="text-cloud-600 font-normal">(Opsional)</span>
                                             </label>
                                             <input
                                                 type="text"
                                                 id={`input-idnumber-${idx}`}
-                                                placeholder="16 digit NIK atau Paspor"
+                                                placeholder="16 digit NIK (Bisa diisi nanti saat Online Check-in)"
                                                 value={p.id_number || ''}
                                                 onChange={(e) => handlePassengerChange(idx, 'id_number', e.target.value)}
-                                                required
-                                                className="w-full h-12 px-4 bg-[#F6F8FA] border border-[#CBD5E1] rounded-xl text-sm font-semibold text-[#0E2A47] focus:ring-2 focus:ring-[#F26A21] focus:outline-none font-mono"
+                                                className="w-full h-10 px-3 bg-cloud-0 border border-cloud-300 rounded-lg text-sm text-sky-950 font-mono focus-ring"
                                             />
-                                            {errors[`pass_${idx}_id`] && (
-                                                <p className="text-xs text-red-500 mt-1">{errors[`pass_${idx}_id`]}</p>
-                                            )}
+                                            <p className="text-[11px] text-cloud-600 mt-1">
+                                                💡 NIK dapat dilengkapi nanti saat melakukan Online Check-in (H-2 sebelum jadwal terbang).
+                                            </p>
                                         </div>
                                     </div>
                                 </div>
                             ))}
 
-                            {/* Submit Button */}
-                            <div className="flex justify-end">
+                            <div className="pt-2 flex justify-end">
                                 <button
                                     type="submit"
                                     id="btn-next-to-seats"
-                                    className="py-3.5 px-8 bg-[#F26A21] hover:bg-[#d95814] text-white font-bold text-base rounded-2xl shadow-lg hover:shadow-xl transition-all flex items-center gap-2 cursor-pointer active:scale-98"
+                                    className="px-6 py-3 bg-sky-600 hover:bg-sky-700 text-white font-semibold rounded-lg shadow-sm transition-all flex items-center gap-2 cursor-pointer"
                                 >
                                     <span>Lanjut ke Pemilihan Kursi</span>
-                                    <ArrowRight className="w-5 h-5" />
+                                    <ArrowRight className="w-4 h-4" />
                                 </button>
                             </div>
                         </form>
@@ -282,48 +313,49 @@ export default function PassengerPage() {
 
                     {/* Right Summary Sidebar */}
                     <div className="lg:col-span-4">
-                        <div className="bg-white rounded-3xl p-6 border border-[#CBD5E1]/70 shadow-sm sticky top-24 space-y-5">
-                            <h3 className="text-base font-bold text-[#0E2A47] pb-3 border-b border-[#E2E8F0]">
+                        <div className="bg-cloud-0 rounded-xl p-5 border border-cloud-200 shadow-sm sticky top-24 space-y-4">
+                            <h3 className="text-sm font-bold text-sky-950 font-display pb-2.5 border-b border-cloud-100">
                                 Ringkasan Penerbangan
                             </h3>
 
-                            {/* Flight Card Mini */}
                             <div className="space-y-3 text-xs">
-                                <div className="flex items-center gap-2.5">
-                                    <AirlineLogo airline={selectedFlight.airline} size="sm" />
-                                    <span className="font-bold text-sm text-[#0E2A47]">
+                                <div className="flex items-center gap-2">
+                                    <AirlineLogo airline={selectedFlight.airline} size="xs" />
+                                    <span className="font-semibold text-sky-950">
                                         {selectedFlight.airline?.name} ({selectedFlight.flight_number})
                                     </span>
                                 </div>
 
-                                <div className="flex items-center justify-between bg-[#F6F8FA] p-3 rounded-2xl border border-[#CBD5E1]">
-                                    <div>
-                                        <p className="font-mono text-xl font-black text-[#0E2A47]">
-                                            {selectedFlight.local_departure_time}
-                                        </p>
-                                        <p className="text-[#5B6B7B] font-semibold">
-                                            {selectedFlight.origin?.iata_code}
-                                        </p>
-                                    </div>
-                                    <Plane className="w-4 h-4 text-[#F26A21] rotate-90" />
-                                    <div className="text-right">
-                                        <p className="font-mono text-xl font-black text-[#0E2A47]">
-                                            {selectedFlight.local_arrival_time}
-                                        </p>
-                                        <p className="text-[#5B6B7B] font-semibold">
-                                            {selectedFlight.destination?.iata_code}
-                                        </p>
+                                <div className="bg-sky-25 p-3 rounded-lg border border-cloud-200">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <p className="font-mono text-lg font-bold text-sky-950">
+                                                {selectedFlight.local_departure_time}
+                                            </p>
+                                            <p className="text-cloud-600 font-medium">
+                                                {selectedFlight.origin?.iata_code}
+                                            </p>
+                                        </div>
+                                        <Plane className="w-4 h-4 text-sky-600 rotate-90" />
+                                        <div className="text-right">
+                                            <p className="font-mono text-lg font-bold text-sky-950">
+                                                {selectedFlight.local_arrival_time}
+                                            </p>
+                                            <p className="text-cloud-600 font-medium">
+                                                {selectedFlight.destination?.iata_code}
+                                            </p>
+                                        </div>
                                     </div>
                                 </div>
 
-                                <div className="pt-2 flex justify-between text-[#5B6B7B]">
+                                <div className="flex justify-between text-cloud-600 pt-1">
                                     <span>Jumlah Penumpang</span>
-                                    <span className="font-bold text-[#0E2A47]">{passengers.length} Orang</span>
+                                    <span className="font-semibold text-sky-950">{passengers.length} Orang</span>
                                 </div>
-                                <div className="flex justify-between text-[#5B6B7B]">
-                                    <span>Tarif Satuan</span>
-                                    <span className="font-mono font-bold text-[#0E2A47]">
-                                        Rp {selectedFlight.price?.toLocaleString('id-ID')}
+                                <div className="flex justify-between text-cloud-600">
+                                    <span>Tarif Bersih Satuan</span>
+                                    <span className="font-mono font-semibold text-sky-950">
+                                        {formatRupiah(selectedFlight.price)}
                                     </span>
                                 </div>
                             </div>
@@ -332,26 +364,13 @@ export default function PassengerPage() {
                 </div>
             </div>
 
-            {/* Mobile Sticky Bottom Proceed Bar */}
-            <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#CBD5E1] p-3.5 sm:p-4 shadow-2xl flex items-center justify-between">
-                <div>
-                    <span className="text-[11px] text-[#5B6B7B] block font-medium">
-                        {selectedFlight.origin?.iata_code} → {selectedFlight.destination?.iata_code} • {passengers.length} Orang
-                    </span>
-                    <span className="font-mono text-base sm:text-lg font-black text-[#F26A21]">
-                        {formatRupiah((selectedFlight.price || 0) * passengers.length)}
-                    </span>
-                </div>
-                <button
-                    type="button"
-                    id="btn-next-to-seats-mobile"
-                    onClick={handleSubmit}
-                    className="py-2.5 sm:py-3 px-5 sm:px-6 bg-[#F26A21] hover:bg-[#d95814] text-white font-bold text-xs sm:text-sm rounded-xl shadow-md flex items-center gap-1.5 cursor-pointer active:scale-98"
-                >
-                    <span>Pilih Kursi</span>
-                    <ArrowRight className="w-4 h-4" />
-                </button>
-            </div>
+            {/* PriceBar Sticky Component */}
+            <PriceBar
+                totalAmount={totalAmount}
+                passengerCount={passengers.length}
+                ctaLabel="Pilih Kursi"
+                onCtaClick={handleSubmit}
+            />
         </div>
     );
 }

@@ -69,7 +69,7 @@ export default function AirlineLogo({
 
     const imageSrc = assetLogos[rawCode];
 
-    // Render SVG transparan tanpa background untuk maskapai tanpa file PNG
+    // Vektor fallback maskapai tanpa file PNG
     const renderFallbackSvg = () => {
         switch (rawCode) {
             case 'IP': // Pelita Air (3 Pita Layar Angin Asli)
@@ -129,7 +129,7 @@ export default function AirlineLogo({
 
             default:
                 return (
-                    <svg viewBox="0 0 64 64" fill="none" className={`${currentSize.svg} text-[#0E2A47]`}>
+                    <svg viewBox="0 0 64 64" fill="none" className={`${currentSize.svg} text-sky-950`}>
                         <path
                             d="M32 8 L44 32 L56 36 L46 44 L50 56 L32 46 L14 56 L18 44 L8 36 L20 32 Z"
                             fill="currentColor"
@@ -150,7 +150,7 @@ export default function AirlineLogo({
                     <img
                         src={imageSrc}
                         alt={airlineName}
-                        className={`${currentSize.img} object-contain transition-transform duration-200 hover:scale-105`}
+                        className={`${currentSize.img} object-contain transition-transform duration-150 hover:scale-105`}
                         loading="eager"
                         decoding="async"
                     />
@@ -161,10 +161,10 @@ export default function AirlineLogo({
 
             {showName && (
                 <div className="flex flex-col">
-                    <span className={`font-bold text-[#0E2A47] tracking-tight leading-tight ${currentSize.text}`}>
+                    <span className={`font-bold text-sky-950 tracking-tight leading-tight ${currentSize.text}`}>
                         {airlineName}
                     </span>
-                    <span className="font-mono text-[11px] text-[#5B6B7B] font-semibold">
+                    <span className="font-mono text-[11px] text-cloud-600 font-semibold">
                         {rawCode}
                     </span>
                 </div>

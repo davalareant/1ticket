@@ -21,6 +21,8 @@ class DatabaseSeeder extends Seeder
             PaymentMethodSeeder::class,
             FlightSeeder::class,
             DemoUserSeeder::class,
+            AdminUserSeeder::class,
+            VoucherSeeder::class,
         ]);
     }
 }

@@ -16,11 +16,18 @@ class Flight extends Model
         'destination_airport_id',
         'departure_at',
         'arrival_at',
+        'aircraft_type',
+        'is_wide_body',
+        'transit_airport_id',
+        'transit_duration_minutes',
+        'status',
     ];
 
     protected $casts = [
         'departure_at' => 'datetime',
         'arrival_at' => 'datetime',
+        'is_wide_body' => 'boolean',
+        'transit_duration_minutes' => 'integer',
     ];
 
     public function airline()
@@ -38,6 +45,11 @@ class Flight extends Model
         return $this->belongsTo(Airport::class, 'destination_airport_id');
     }
 
+    public function transitAirport()
+    {
+        return $this->belongsTo(Airport::class, 'transit_airport_id');
+    }
+
     public function fares()
     {
         return $this->hasMany(FlightFare::class);
@@ -50,34 +62,65 @@ class Flight extends Model
 
     public function getSeatsTakenCount(string $cabinClass): int
     {
-        return BookingPassenger::whereHas('booking', function ($query) use ($cabinClass) {
+        $outboundCount = BookingPassenger::whereHas('booking', function ($query) use ($cabinClass) {
             $query->where('flight_id', $this->id)
                 ->where('cabin_class', $cabinClass)
                 ->where(function ($q) {
                     $q->where('status', 'paid')
                       ->orWhere(function ($sub) {
-                          $sub->where('status', 'pending_payment')
-                              ->where('expires_at', '>', now());
+                          $sub->whereIn('status', ['pending_payment', 'grace_period'])
+                              ->where('expires_at', '>', now()->subMinutes(3));
                       });
                 });
         })->count();
+
+        $returnCount = BookingPassenger::whereHas('booking', function ($query) use ($cabinClass) {
+            $query->where('return_flight_id', $this->id)
+                ->where('return_cabin_class', $cabinClass)
+                ->where(function ($q) {
+                    $q->where('status', 'paid')
+                      ->orWhere(function ($sub) {
+                          $sub->whereIn('status', ['pending_payment', 'grace_period'])
+                              ->where('expires_at', '>', now()->subMinutes(3));
+                      });
+                });
+        })->count();
+
+        return $outboundCount + $returnCount;
     }
 
     public function getTakenSeatNumbers(string $cabinClass): array
     {
-        return BookingPassenger::whereHas('booking', function ($query) use ($cabinClass) {
+        $outboundSeats = BookingPassenger::whereHas('booking', function ($query) use ($cabinClass) {
             $query->where('flight_id', $this->id)
                 ->where('cabin_class', $cabinClass)
                 ->where(function ($q) {
                     $q->where('status', 'paid')
                       ->orWhere(function ($sub) {
-                          $sub->where('status', 'pending_payment')
-                              ->where('expires_at', '>', now());
+                          $sub->whereIn('status', ['pending_payment', 'grace_period'])
+                              ->where('expires_at', '>', now()->subMinutes(3));
                       });
                 });
         })
         ->whereNotNull('seat_number')
         ->pluck('seat_number')
         ->all();
+
+        $returnSeats = BookingPassenger::whereHas('booking', function ($query) use ($cabinClass) {
+            $query->where('return_flight_id', $this->id)
+                ->where('return_cabin_class', $cabinClass)
+                ->where(function ($q) {
+                    $q->where('status', 'paid')
+                      ->orWhere(function ($sub) {
+                          $sub->whereIn('status', ['pending_payment', 'grace_period'])
+                              ->where('expires_at', '>', now()->subMinutes(3));
+                      });
+                });
+        })
+        ->whereNotNull('return_seat_number')
+        ->pluck('return_seat_number')
+        ->all();
+
+        return array_values(array_unique(array_merge($outboundSeats, $returnSeats)));
     }
 }

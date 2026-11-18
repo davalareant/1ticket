@@ -25,9 +25,12 @@ class BookingController extends Controller
             'passengers' => 'required|array|min:1|max:5',
             'passengers.*.title' => 'required|string|in:Tn,Ny,Nn',
             'passengers.*.full_name' => 'required|string|max:100',
-            'passengers.*.id_number' => 'required|string|max:20',
+            'passengers.*.id_number' => 'nullable|string|max:20',
+            'passengers.*.is_mononym' => 'nullable|boolean',
+            'passengers.*.birth_date' => 'nullable|date',
             'passengers.*.seat_number' => 'nullable|string|max:4',
             'passengers.*.return_seat_number' => 'nullable|string|max:4',
+            'passengers.*.seat_fee' => 'nullable|integer|min:0',
             'contact_name' => 'required|string|max:100',
             'contact_email' => 'required|email|max:150',
             'contact_phone' => 'required|string|max:20',
@@ -120,10 +123,49 @@ class BookingController extends Controller
             } while (Booking::where('booking_code', $bookingCode)->exists());
 
             $unitPrice = $fare->price;
-            $adminFee = 5000;
-            $subtotal = ($unitPrice * $passengerCount) + (($returnUnitPrice ?? 0) * $passengerCount);
+            $flightLegs = ($tripType === 'round_trip' && !empty($returnFlight)) ? 2 : 1;
 
-            // Calculate voucher discount
+            // 1. Base fare calculation
+            $outboundBase = (int) $unitPrice * $passengerCount;
+            $returnBase = ($returnUnitPrice ?? 0) * $passengerCount;
+            $baseFare = $outboundBase + $returnBase;
+
+            // 2. Regulatory mandatory fees (PM 20/2019)
+            $pjp2u = 100000 * $passengerCount * $flightLegs;
+            $iwjr = 5000 * $passengerCount * $flightLegs;
+            $ppn11 = (int) round($baseFare * 0.11);
+            $serviceFee = 25000;
+
+            // 3. Seat selection fees calculation
+            $seatFees = 0;
+            $premiumRows = [1, 12, 14];
+
+            foreach ($validated['passengers'] as &$p) {
+                $pFee = 0;
+                if (isset($p['seat_fee'])) {
+                    $pFee += (int) $p['seat_fee'];
+                } else {
+                    if (!empty($p['seat_number'])) {
+                        preg_match('/^(\d+)/', $p['seat_number'], $matches);
+                        $row = isset($matches[1]) ? (int) $matches[1] : 0;
+                        if (in_array($row, $premiumRows)) {
+                            $pFee += 35000;
+                        }
+                    }
+                    if (!empty($p['return_seat_number'])) {
+                        preg_match('/^(\d+)/', $p['return_seat_number'], $matches);
+                        $retRow = isset($matches[1]) ? (int) $matches[1] : 0;
+                        if (in_array($retRow, $premiumRows)) {
+                            $pFee += 35000;
+                        }
+                    }
+                }
+                $p['_computed_seat_fee'] = $pFee;
+                $seatFees += $pFee;
+            }
+            unset($p);
+
+            // Calculate voucher discount (applied against base fare)
             $discountAmount = 0;
             $voucherCode = null;
             if (!empty($request->voucher_code)) {
@@ -133,13 +175,13 @@ class BookingController extends Controller
                     ->where('is_active', true)
                     ->first();
 
-                if ($voucher && $subtotal >= $voucher->min_spend) {
+                if ($voucher && $baseFare >= $voucher->min_spend) {
                     $voucherCode = $voucher->code;
                     if ($voucher->discount_type === 'percent') {
-                        $discount = (int) floor(($subtotal * $voucher->discount_value) / 100);
+                        $discount = (int) floor(($baseFare * $voucher->discount_value) / 100);
                         $discountAmount = $voucher->max_discount ? min($discount, $voucher->max_discount) : $discount;
                     } else {
-                        $discountAmount = min($voucher->discount_value, $subtotal);
+                        $discountAmount = min($voucher->discount_value, $baseFare);
                     }
                     // Increment used count
                     DB::table('vouchers')->where('id', $voucher->id)->increment('used_count');
@@ -169,8 +211,22 @@ class BookingController extends Controller
                 }
             }
 
-            $totalAmount = max(0, $subtotal + $adminFee + $addonsTotal - $discountAmount);
+            $discountTotal = $discountAmount;
+            $grandTotal = max(0, $baseFare + $pjp2u + $iwjr + $ppn11 + $serviceFee + $seatFees + $addonsTotal - $discountTotal);
             $expiresAt = now()->addMinutes(15);
+
+            $fareBreakdown = [
+                'base_fare' => $baseFare,
+                'pjp2u' => $pjp2u,
+                'iwjr' => $iwjr,
+                'ppn_11' => $ppn11,
+                'service_fee' => $serviceFee,
+                'seat_fees' => $seatFees,
+                'addons_total' => $addonsTotal,
+                'discount_total' => $discountTotal,
+                'grand_total' => $grandTotal,
+                'final_total' => $grandTotal,
+            ];
 
             $booking = Booking::create([
                 'booking_code' => $bookingCode,
@@ -183,8 +239,9 @@ class BookingController extends Controller
                 'return_cabin_class' => $returnFlight ? $returnCabinClass : null,
                 'passenger_count' => $passengerCount,
                 'unit_price' => $unitPrice,
-                'admin_fee' => $adminFee,
-                'total_amount' => $totalAmount,
+                'admin_fee' => $serviceFee,
+                'total_amount' => $grandTotal,
+                'fare_breakdown' => $fareBreakdown,
                 'voucher_code' => $voucherCode,
                 'discount_amount' => $discountAmount,
                 'addons_total' => $addonsTotal,
@@ -197,11 +254,23 @@ class BookingController extends Controller
             ]);
 
             foreach ($validated['passengers'] as $p) {
+                $isMononym = !empty($p['is_mononym']);
+                $rawName = trim($p['full_name']);
+
+                // Standard airline GDS ticketing requires at least two words; double single names:
+                if ($isMononym && !str_contains($rawName, ' ')) {
+                    $fullName = "{$rawName} {$rawName}";
+                } else {
+                    $fullName = $rawName;
+                }
+
                 BookingPassenger::create([
                     'booking_id' => $booking->id,
                     'title' => $p['title'],
-                    'full_name' => $p['full_name'],
-                    'id_number' => $p['id_number'],
+                    'full_name' => $fullName,
+                    'id_number' => !empty($p['id_number']) ? trim($p['id_number']) : null,
+                    'is_mononym' => $isMononym,
+                    'seat_fee' => $p['_computed_seat_fee'] ?? 0,
                     'seat_number' => !empty($p['seat_number']) ? strtoupper(trim($p['seat_number'])) : null,
                     'return_seat_number' => !empty($p['return_seat_number']) ? strtoupper(trim($p['return_seat_number'])) : null,
                 ]);
@@ -378,5 +447,32 @@ class BookingController extends Controller
             'message' => 'Pesanan berhasil dibatalkan.',
             'booking' => $booking,
         ]);
+    }
+
+    public function priceBreakdown(Request $request, $code)
+    {
+        $booking = Booking::where('booking_code', strtoupper($code))->firstOrFail();
+
+        if ($request->user() && $booking->user_id !== $request->user()->id && $request->user()->role !== 'admin') {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
+
+        $breakdown = $booking->fare_breakdown ?: [
+            'base_fare' => (int) $booking->unit_price * $booking->passenger_count,
+            'pjp2u' => 100000 * $booking->passenger_count,
+            'iwjr' => 5000 * $booking->passenger_count,
+            'ppn_11' => (int) round(($booking->unit_price * $booking->passenger_count) * 0.11),
+            'service_fee' => $booking->admin_fee ?: 25000,
+            'seat_fees' => 0,
+            'addons_total' => (int) $booking->addons_total,
+            'discount_total' => (int) $booking->discount_amount,
+            'grand_total' => (int) $booking->total_amount,
+            'final_total' => (int) $booking->total_amount,
+        ];
+
+        return response()->json(array_merge([
+            'booking_code' => $booking->booking_code,
+            'breakdown' => $breakdown,
+        ], $breakdown));
     }
 }

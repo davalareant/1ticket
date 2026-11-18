@@ -91,12 +91,28 @@ class PaymentController extends Controller
 
         $booking->checkAndExpire();
 
+        if ($booking->status === 'cancelled') {
+            return response()->json([
+                'message' => 'Pesanan telah dibatalkan.',
+                'booking' => $booking,
+                'payment' => $payment,
+            ], 400);
+        }
+
         if ($booking->status === 'expired') {
             $payment->status = 'expired';
             $payment->save();
 
             return response()->json([
                 'message' => 'Waktu pembayaran telah habis (kedaluwarsa).',
+                'booking' => $booking,
+                'payment' => $payment,
+            ], 400);
+        }
+
+        if (!in_array($booking->status, ['pending_payment', 'grace_period'])) {
+            return response()->json([
+                'message' => 'Status pesanan tidak valid untuk pembayaran.',
                 'booking' => $booking,
                 'payment' => $payment,
             ], 400);
@@ -114,78 +130,7 @@ class PaymentController extends Controller
                 $booking->paid_at = $now;
                 $booking->save();
 
-                // Auto assign seats for any passenger who didn't pick one
-                $flight = $booking->flight;
-                $cabin = $booking->cabin_class;
-
-                $takenSeats = $flight->getTakenSeatNumbers($cabin);
-
-                if ($cabin === 'business') {
-                    $rows = [1, 2, 3, 4];
-                    $cols = ['A', 'C', 'D', 'F'];
-                } else {
-                    $rows = range(5, 24);
-                    $cols = ['A', 'B', 'C', 'D', 'E', 'F'];
-                }
-
-                $availableSeats = [];
-                foreach ($rows as $r) {
-                    foreach ($cols as $c) {
-                        $s = $r . $c;
-                        if (!in_array($s, $takenSeats)) {
-                            $availableSeats[] = $s;
-                        }
-                    }
-                }
-
-                $seatIdx = 0;
-                foreach ($booking->passengers as $p) {
-                    if (empty($p->seat_number) && isset($availableSeats[$seatIdx])) {
-                        $p->seat_number = $availableSeats[$seatIdx];
-                        $seatIdx++;
-                    }
-
-                    // Generate ticket number e.g. 1T-20261016-000123
-                    if (empty($p->ticket_number)) {
-                        $p->ticket_number = '1T-' . $p->booking_id . mt_rand(1000, 9999) . '-' . $p->id;
-                    }
-
-                    $p->save();
-                }
-
-                // If round trip, auto assign return seats and generate return ticket numbers
-                if ($booking->return_flight_id) {
-                    $returnFlight = $booking->returnFlight;
-                    $returnCabin = $booking->return_cabin_class ?? $cabin;
-                    $returnTaken = $returnFlight->getTakenSeatNumbers($returnCabin);
-
-                    $retRows = $returnCabin === 'business' ? [1, 2, 3, 4] : range(5, 24);
-                    $retCols = $returnCabin === 'business' ? ['A', 'C', 'D', 'F'] : ['A', 'B', 'C', 'D', 'E', 'F'];
-
-                    $availableRetSeats = [];
-                    foreach ($retRows as $r) {
-                        foreach ($retCols as $c) {
-                            $s = $r . $c;
-                            if (!in_array($s, $returnTaken)) {
-                                $availableRetSeats[] = $s;
-                            }
-                        }
-                    }
-
-                    $retSeatIdx = 0;
-                    foreach ($booking->passengers as $p) {
-                        if (empty($p->return_seat_number) && isset($availableRetSeats[$retSeatIdx])) {
-                            $p->return_seat_number = $availableRetSeats[$retSeatIdx];
-                            $retSeatIdx++;
-                        }
-
-                        if (empty($p->return_ticket_number)) {
-                            $p->return_ticket_number = '1TR-' . $p->booking_id . mt_rand(1000, 9999) . '-' . $p->id;
-                        }
-
-                        $p->save();
-                    }
-                }
+                $this->finalizeBookingTickets($booking);
             });
 
             $booking->load([
@@ -215,6 +160,193 @@ class PaymentController extends Controller
                 'booking' => $booking,
                 'payment' => $payment,
             ]);
+        }
+    }
+
+    public function verifyPayment(Request $request, $code)
+    {
+        $booking = Booking::where('booking_code', strtoupper($code))
+            ->with(['passengers', 'flight.airline', 'flight.originAirport', 'flight.destinationAirport', 'payments.paymentMethod'])
+            ->firstOrFail();
+
+        if ($request->user() && $booking->user_id !== $request->user()->id && $request->user()->role !== 'admin') {
+            return response()->json(['message' => 'Akses ditolak.'], 403);
+        }
+
+        $booking->checkAndExpire();
+
+        // 1. If already paid
+        if ($booking->status === 'paid') {
+            return response()->json([
+                'status' => 'paid',
+                'verified' => true,
+                'message' => 'Pembayaran terkonfirmasi. Pesanan sudah lunas.',
+                'booking' => $booking,
+            ]);
+        }
+
+        // 2. If cancelled
+        if ($booking->status === 'cancelled') {
+            return response()->json([
+                'status' => 'cancelled',
+                'verified' => false,
+                'message' => 'Pesanan telah dibatalkan.',
+            ], 400);
+        }
+
+        // 3. If expired
+        if ($booking->status === 'expired') {
+            return response()->json([
+                'status' => 'expired',
+                'verified' => false,
+                'message' => 'Waktu reservasi dan masa tenggang telah berakhir (kedaluwarsa).',
+            ], 400);
+        }
+
+        // 4. In pending_payment or grace_period:
+        $graceEnd = $booking->expires_at ? $booking->expires_at->copy()->addMinutes(3) : now();
+
+        if (now()->greaterThanOrEqualTo($graceEnd)) {
+            $booking->status = 'expired';
+            $booking->save();
+            $booking->payments()->where('status', 'pending')->update(['status' => 'expired']);
+
+            return response()->json([
+                'status' => 'expired',
+                'verified' => false,
+                'message' => 'Masa tenggang 3 menit telah berakhir. Pesanan kedaluwarsa.',
+            ], 400);
+        }
+
+        $payment = $booking->payments()->where('status', 'pending')->latest()->first()
+            ?: $booking->payments()->latest()->first();
+
+        // Verification check (simulate/force/action success or payment already marked success)
+        $shouldVerify = $request->boolean('simulate') 
+            || $request->boolean('force') 
+            || $request->input('action') === 'success'
+            || ($payment && $payment->status === 'success');
+
+        if ($shouldVerify) {
+            DB::transaction(function () use ($booking, $payment) {
+                $now = now();
+                if ($payment) {
+                    $payment->status = 'success';
+                    $payment->paid_at = $now;
+                    $payment->save();
+                }
+
+                $booking->status = 'paid';
+                $booking->paid_at = $now;
+                $booking->save();
+
+                $this->finalizeBookingTickets($booking);
+            });
+
+            $booking->load([
+                'flight.airline',
+                'flight.originAirport',
+                'flight.destinationAirport',
+                'returnFlight.airline',
+                'returnFlight.originAirport',
+                'returnFlight.destinationAirport',
+                'passengers',
+                'payments.paymentMethod',
+            ]);
+
+            return response()->json([
+                'status' => 'paid',
+                'verified' => true,
+                'message' => 'Pembayaran berhasil diverifikasi. E-ticket telah diterbitkan.',
+                'booking' => $booking,
+            ]);
+        }
+
+        // Polling response during grace period
+        $remainingSeconds = max(0, now()->diffInSeconds($graceEnd, false));
+
+        return response()->json([
+            'status' => $booking->status, // 'grace_period' or 'pending_payment'
+            'verified' => false,
+            'in_grace_period' => true,
+            'remaining_seconds' => $remainingSeconds,
+            'grace_expires_at' => $graceEnd->toIso8601String(),
+            'message' => 'Sedang memeriksa konfirmasi transfer bank terakhir Anda...',
+            'booking' => $booking,
+        ]);
+    }
+
+    public function finalizeBookingTickets(Booking $booking): void
+    {
+        $flight = $booking->flight;
+        $cabin = $booking->cabin_class;
+
+        $takenSeats = $flight ? $flight->getTakenSeatNumbers($cabin) : [];
+
+        if ($cabin === 'business') {
+            $rows = [1, 2, 3, 4];
+            $cols = ['A', 'C', 'D', 'F'];
+        } else {
+            $rows = range(5, 24);
+            $cols = ['A', 'B', 'C', 'D', 'E', 'F'];
+        }
+
+        $availableSeats = [];
+        foreach ($rows as $r) {
+            foreach ($cols as $c) {
+                $s = $r . $c;
+                if (!in_array($s, $takenSeats)) {
+                    $availableSeats[] = $s;
+                }
+            }
+        }
+
+        $seatIdx = 0;
+        foreach ($booking->passengers as $p) {
+            if (empty($p->seat_number) && isset($availableSeats[$seatIdx])) {
+                $p->seat_number = $availableSeats[$seatIdx];
+                $seatIdx++;
+            }
+
+            if (empty($p->ticket_number)) {
+                $p->ticket_number = '1T-' . $booking->id . mt_rand(1000, 9999) . '-' . $p->id;
+            }
+
+            $p->save();
+        }
+
+        // If round trip, auto assign return seats and generate return ticket numbers
+        if ($booking->return_flight_id && $booking->returnFlight) {
+            $returnFlight = $booking->returnFlight;
+            $returnCabin = $booking->return_cabin_class ?? $cabin;
+            $returnTaken = $returnFlight->getTakenSeatNumbers($returnCabin);
+
+            $retRows = $returnCabin === 'business' ? [1, 2, 3, 4] : range(5, 24);
+            $retCols = $returnCabin === 'business' ? ['A', 'C', 'D', 'F'] : ['A', 'B', 'C', 'D', 'E', 'F'];
+
+            $availableRetSeats = [];
+            foreach ($retRows as $r) {
+                foreach ($retCols as $c) {
+                    $s = $r . $c;
+                    if (!in_array($s, $returnTaken)) {
+                        $availableRetSeats[] = $s;
+                    }
+                }
+            }
+
+            $retSeatIdx = 0;
+            foreach ($booking->passengers as $p) {
+                if (empty($p->return_seat_number) && isset($availableRetSeats[$retSeatIdx])) {
+                    $p->return_seat_number = $availableRetSeats[$retSeatIdx];
+                    $retSeatIdx++;
+                }
+
+                if (empty($p->return_ticket_number)) {
+                    $p->return_ticket_number = '1TR-' . $booking->id . mt_rand(1000, 9999) . '-' . $p->id;
+                }
+
+                $p->save();
+            }
         }
     }
 }

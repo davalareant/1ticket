@@ -65,7 +65,7 @@ export default function PaymentCountdown({ expiresAt, onExpired }) {
                             cy={center}
                             r={radius}
                             fill="transparent"
-                            stroke={isExpired ? '#EF4444' : isUrgent ? '#DC2626' : '#F26A21'}
+                            stroke={isExpired ? '#C23A2E' : isUrgent ? '#C23A2E' : '#F2A900'}
                             strokeWidth={strokeWidth}
                             strokeDasharray={circumference}
                             strokeDashoffset={strokeDashoffset}
@@ -83,22 +83,22 @@ export default function PaymentCountdown({ expiresAt, onExpired }) {
                     <h4 className="text-sm font-bold flex items-center gap-1.5">
                         {isExpired ? (
                             <>
-                                <AlertCircle className="w-4 h-4 text-red-600" />
+                                <AlertCircle className="w-4 h-4 text-stop" />
                                 <span>Waktu Pembayaran Habis</span>
                             </>
                         ) : isUrgent ? (
                             <>
-                                <Clock className="w-4 h-4 text-red-600 animate-spin" />
+                                <Clock className="w-4 h-4 text-stop animate-spin" />
                                 <span>Segera Selesaikan Pembayaran!</span>
                             </>
                         ) : (
                             <>
-                                <Clock className="w-4 h-4 text-[#F26A21]" />
+                                <Clock className="w-4 h-4 text-beacon" />
                                 <span>Selesaikan Pembayaran Dalam</span>
                             </>
                         )}
                     </h4>
-                    <p className="text-xs text-[#5B6B7B] mt-0.5">
+                    <p className="text-xs text-cloud-600 mt-0.5">
                         {isExpired
                             ? 'Pesanan telah kedaluwarsa dan kursi telah dilepas kembali.'
                             : 'Kursi penerbangan Anda ditahan selama timer hitung mundur ini aktif.'}
@@ -106,7 +106,7 @@ export default function PaymentCountdown({ expiresAt, onExpired }) {
                 </div>
             </div>
 
-            <div className="hidden sm:block text-right font-mono font-black text-xl text-[#0E2A47]">
+            <div className="hidden sm:block text-right font-mono font-bold text-xl text-sky-950">
                 {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
             </div>
         </div>

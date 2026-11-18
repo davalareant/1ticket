@@ -24,6 +24,15 @@ class Payment extends Model
         'paid_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        static::creating(function (Payment $payment) {
+            if (empty($payment->expires_at)) {
+                $payment->expires_at = now()->addMinutes(15);
+            }
+        });
+    }
+
     public function booking()
     {
         return $this->belongsTo(Booking::class);

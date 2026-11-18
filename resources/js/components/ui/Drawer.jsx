@@ -50,7 +50,7 @@ export default function Drawer({
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         onClick={onClose}
-                        className="fixed inset-0 bg-[#0E2A47]/60 backdrop-blur-xs transition-opacity"
+                        className="fixed inset-0 bg-sky-950/50 backdrop-blur-2xs transition-opacity"
                     />
 
                     {/* Drawer Content */}
@@ -58,18 +58,19 @@ export default function Drawer({
                         initial={initialMap[placement]}
                         animate={{ x: 0, y: 0 }}
                         exit={initialMap[placement]}
-                        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                        className={`fixed bg-white shadow-2xl border-[#CBD5E1] p-6 z-10 flex flex-col ${containerStyleMap[placement]}`}
+                        transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+                        data-lenis-prevent
+                        className={`fixed bg-cloud-0 shadow-overlay border-cloud-200 p-5 sm:p-6 z-10 flex flex-col font-sans ${containerStyleMap[placement]}`}
                     >
                         {/* Header */}
-                        <div className="flex items-center justify-between pb-4 border-b border-[#E2E8F0]">
-                            <h3 className="font-display text-lg font-bold text-[#0E2A47]">
+                        <div className="flex items-center justify-between pb-3 border-b border-cloud-100">
+                            <h3 className="font-display text-base sm:text-lg font-bold text-sky-950">
                                 {title}
                             </h3>
                             <button
                                 type="button"
                                 onClick={onClose}
-                                className="w-8 h-8 rounded-full bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#5B6B7B] hover:text-[#0E2A47] flex items-center justify-center transition-colors focus-ring cursor-pointer"
+                                className="w-8 h-8 rounded-full bg-cloud-50 hover:bg-cloud-100 text-cloud-600 hover:text-sky-950 flex items-center justify-center transition-colors focus-ring cursor-pointer"
                             >
                                 <X className="w-4 h-4" />
                             </button>

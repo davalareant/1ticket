@@ -1,215 +1,278 @@
-  // =====================================================================
-  // 1Tiket - Skema database (tiket pesawat satu arah, versi sederhana)
-  // Tempel ke https://dbdiagram.io/d untuk melihat diagramnya.
-  // Catatan: tabel bawaan Laravel (migrations, personal_access_tokens,
-  // sessions, cache, jobs, dll.) tidak ditulis di sini.
-  // Nilai uang disimpan sebagai integer dalam Rupiah (tanpa desimal).
-  // Waktu penerbangan disimpan dalam UTC, ditampilkan sesuai zona bandara.
-  // =====================================================================
+// =====================================================================
+// 1Tiket - Skema database (Tiket Pesawat & Modul Admin v2.1)
+// Tempel ke https://dbdiagram.io/d untuk melihat diagramnya.
+// Catatan: tabel bawaan Laravel (migrations, personal_access_tokens,
+// sessions, cache, jobs, dll.) tidak ditulis di sini.
+// Nilai uang disimpan sebagai integer dalam Rupiah (tanpa desimal).
+// Waktu penerbangan disimpan dalam UTC, ditampilkan sesuai zona bandara.
+// =====================================================================
 
-  Project satu_tiket {
-    database_type: 'MySQL'
-    Note: 'Skema 1Tiket: pemesanan tiket pesawat satu arah dengan pembayaran dummy'
+Project satu_tiket {
+  database_type: 'MySQL'
+  Note: 'Skema 1Tiket v2.1: pemesanan tiket pesawat satu arah dan pulang-pergi dengan rincian PM 20/2019 dan portal admin'
+}
+
+// ---------------------------------------------------------------------
+// ENUM
+// ---------------------------------------------------------------------
+
+Enum cabin_class {
+  economy
+  business
+}
+
+Enum flight_status {
+  scheduled [note: 'Jadwal normal']
+  delayed   [note: 'Mengalami penundaan keberangkatan']
+  departed  [note: 'Sudah lepas landas']
+  cancelled [note: 'Dibatalkan oleh maskapai']
+}
+
+Enum booking_status {
+  pending_payment [note: 'Dibuat, kursi ditahan, menunggu bayar (15 menit)']
+  paid            [note: 'Pembayaran berhasil, tiket terbit']
+  grace_period    [note: 'Masa tenggang 3 menit konfirmasi gateway perbankan']
+  expired         [note: 'Lewat batas waktu bayar & masa tenggang, kursi dilepas']
+  cancelled       [note: 'Dibatalkan pengguna sebelum bayar']
+}
+
+Enum payment_status {
+  pending [note: 'Menunggu pengguna menyelesaikan pembayaran']
+  success [note: 'Disimulasikan / terverifikasi berhasil']
+  failed  [note: 'Disimulasikan gagal']
+  expired [note: 'Lewat batas waktu']
+}
+
+Enum payment_method_type {
+  qris
+  ewallet
+  bank_transfer
+}
+
+Enum voucher_discount_type {
+  percent
+  fixed
+}
+
+// ---------------------------------------------------------------------
+// AKUN & PENGGUNA
+// ---------------------------------------------------------------------
+
+Table users {
+  id             bigint       [pk, increment]
+  name           varchar(100) [not null]
+  email          varchar(150) [not null, unique]
+  phone          varchar(20)
+  role           varchar(20)  [not null, default: 'customer', note: 'customer atau admin']
+  points_balance integer      [not null, default: 0, note: 'Loyalty points']
+  password       varchar(255) [not null, note: 'Hash bcrypt']
+  created_at     timestamp
+  updated_at     timestamp
+
+  Note: 'Akun pengguna untuk penumpang (customer) dan pengelola (admin).'
+}
+
+// ---------------------------------------------------------------------
+// DATA MASTER PENERBANGAN
+// ---------------------------------------------------------------------
+
+Table airports {
+  id        bigint       [pk, increment]
+  iata_code char(3)      [not null, unique, note: 'Contoh: CGK, DPS, SUB']
+  name      varchar(150) [not null, note: 'Nama bandara lengkap']
+  city      varchar(100) [not null]
+  timezone  varchar(40)  [not null, default: 'Asia/Jakarta', note: 'Asia/Jakarta (WIB), Asia/Makassar (WITA), Asia/Jayapura (WIT)']
+  latitude  decimal(9,6) [not null, note: 'Untuk visualisasi peta rute']
+  longitude decimal(9,6) [not null, note: 'Untuk visualisasi peta rute']
+
+  Note: 'Daftar bandara. Dipakai untuk autocomplete, rute, zona waktu, dan peta visualisasi.'
+}
+
+Table airlines {
+  id          bigint       [pk, increment]
+  code        varchar(3)   [not null, unique, note: 'Kode maskapai, contoh: GA, JT, ID']
+  name        varchar(100) [not null, note: 'Nama maskapai penerbangan']
+  brand_color varchar(7)   [not null, default: '#0E2A47', note: 'Warna hex untuk tampilan kartu']
+
+  Note: 'Daftar maskapai penerbangan mitra.'
+}
+
+Table flights {
+  id                       bigint      [pk, increment]
+  airline_id               bigint      [not null]
+  flight_number            varchar(10) [not null, note: 'Contoh: GA-404, JT-690']
+  aircraft_type            varchar(50) [not null, default: 'Boeing 737-800', note: 'Tipe pesawat: Boeing 737-800, Airbus A330-300, dll.']
+  is_wide_body             boolean     [not null, default: false, note: 'true jika badan lebar (twin-aisle 2-4-2)']
+  origin_airport_id        bigint      [not null]
+  destination_airport_id   bigint      [not null]
+  transit_airport_id       bigint      [null, note: 'Bandara transit jika penerbangan tidak langsung']
+  transit_duration_minutes integer     [null, note: 'Durasi transit dalam menit']
+  departure_at             datetime    [not null, note: 'Waktu keberangkatan UTC']
+  arrival_at               datetime    [not null, note: 'Waktu kedatangan UTC']
+  status                   varchar(20) [not null, default: 'scheduled', note: 'scheduled, delayed, departed, cancelled']
+  created_at               timestamp
+  updated_at               timestamp
+
+  indexes {
+    (origin_airport_id, destination_airport_id, departure_at) [name: 'idx_flights_search']
+    (airline_id, flight_number, departure_at) [unique, name: 'uq_flights_schedule']
   }
 
-  // ---------------------------------------------------------------------
-  // ENUM
-  // ---------------------------------------------------------------------
+  Note: 'Jadwal penerbangan per rute, armada, dan tanggal tertentu.'
+}
 
-  Enum cabin_class {
-    economy
-    business
+Table flight_fares {
+  id                bigint      [pk, increment]
+  flight_id         bigint      [not null]
+  cabin_class       cabin_class [not null]
+  price             integer     [not null, note: 'Tarif dasar (base fare) per penumpang (Rp)']
+  seats_total       smallint    [not null, note: 'Kapasitas kursi kelas ini']
+  seat_fee_standard integer     [not null, default: 0, note: 'Biaya kursi reguler (Rp 0)']
+  seat_fee_premium  integer     [not null, default: 35000, note: 'Biaya kursi premium/emergency exit (Rp 35.000)']
+
+  indexes {
+    (flight_id, cabin_class) [unique, name: 'uq_fare_per_cabin']
   }
 
-  Enum booking_status {
-    pending_payment [note: 'Dibuat, kursi ditahan, menunggu bayar']
-    paid            [note: 'Pembayaran berhasil, tiket terbit']
-    expired         [note: 'Lewat batas waktu bayar, kursi dilepas']
-    cancelled       [note: 'Dibatalkan pengguna sebelum bayar']
+  Note: 'Tarif dasar dan kapasitas kursi per kelas kabin untuk satu penerbangan.'
+}
+
+// ---------------------------------------------------------------------
+// PROMOSI & VOUCHER
+// ---------------------------------------------------------------------
+
+Table vouchers {
+  id             bigint                [pk, increment]
+  code           varchar(30)           [not null, unique, note: 'Kode kupon, contoh: TERBANGHEMAT']
+  name           varchar(100)          [not null]
+  description    text
+  discount_type  voucher_discount_type [not null, note: 'percent atau fixed']
+  discount_value integer               [not null, note: 'Persen diskon (misal 10) atau nominal Rupiah']
+  min_spend      integer               [default: 0, note: 'Batas minimal transaksi']
+  max_discount   integer               [null, note: 'Maksimal potongan untuk diskon persen']
+  quota          integer               [not null, default: 100]
+  used_count     integer               [not null, default: 0]
+  is_active      boolean               [not null, default: true]
+  expires_at     datetime              [null]
+  created_at     timestamp
+  updated_at     timestamp
+
+  Note: 'Katalog kode voucher promosi diskon tiket.'
+}
+
+// ---------------------------------------------------------------------
+// PEMESANAN & PENUMPANG
+// ---------------------------------------------------------------------
+
+Table bookings {
+  id                  bigint         [pk, increment]
+  booking_code        varchar(8)     [not null, unique, note: 'Kode PNR pesanan, contoh: 1T8K2QZ']
+  user_id             bigint         [not null]
+  flight_id           bigint         [not null]
+  cabin_class         cabin_class    [not null]
+  trip_type           varchar(20)    [not null, default: 'one_way', note: 'one_way atau round_trip']
+  return_flight_id    bigint         [null, note: 'ID penerbangan pulang jika round_trip']
+  return_unit_price   integer        [null]
+  return_cabin_class  varchar(20)    [null]
+  passenger_count     tinyint        [not null, note: '1 sampai 5 penumpang']
+  unit_price          integer        [not null, note: 'Snapshot tarif dasar outbound']
+  admin_fee           integer        [not null, default: 25000, note: 'Platform processing fee']
+  total_amount        integer        [not null, note: 'Grand total pembayaran setelah diskon & pajak']
+  fare_breakdown      json           [null, note: 'Snapshot PM 20/2019: base_fare, pjp2u, iwjr, ppn_11, service_fee, seat_fees, grand_total']
+  voucher_code        varchar(30)    [null]
+  discount_amount     integer        [not null, default: 0]
+  addons_total        integer        [not null, default: 0]
+  addons_data         json           [null]
+  contact_name        varchar(100)   [not null]
+  contact_email       varchar(150)   [not null]
+  contact_phone       varchar(20)    [not null]
+  status              booking_status [not null, default: 'pending_payment']
+  expires_at          datetime       [not null, note: 'Batas bayar: created_at + 15 menit']
+  paid_at             datetime       [null]
+  check_in_at         datetime       [null]
+  return_check_in_at  datetime       [null]
+  boarding_pass_issued boolean       [not null, default: false]
+  created_at          timestamp
+  updated_at          timestamp
+
+  indexes {
+    (user_id, created_at) [name: 'idx_bookings_user']
+    (flight_id, status) [name: 'idx_bookings_flight_status']
   }
 
-  Enum payment_status {
-    pending [note: 'Menunggu pengguna menyelesaikan pembayaran']
-    success [note: 'Disimulasikan berhasil']
-    failed  [note: 'Disimulasikan gagal']
-    expired [note: 'Lewat batas waktu']
+  Note: 'Data reservasi pesanan tiket penerbangan.'
+}
+
+Table booking_passengers {
+  id                   bigint      [pk, increment]
+  booking_id           bigint      [not null]
+  title                varchar(10) [not null, note: 'Tn / Ny / Nn']
+  full_name            varchar(100) [not null, note: 'Nama penumpang; mononim diduplikasi']
+  is_mononym           boolean     [not null, default: false, note: 'true jika nama hanya 1 kata']
+  id_number            varchar(20) [null, note: 'NIK atau paspor (opsional di tahap pemesanan awal)']
+  seat_number          varchar(4)  [null, note: 'Kursi pergi, contoh: 12A']
+  seat_fee             integer     [not null, default: 0, note: 'Biaya pemilihan kursi']
+  ticket_number        varchar(25) [null, unique, note: 'Nomor e-ticket resmi, e.g. 1T-12345-1']
+  return_seat_number   varchar(4)  [null, note: 'Kursi pulang jika rute pulang-pergi']
+  return_ticket_number varchar(25) [null, unique, note: 'Nomor e-ticket pulang, e.g. 1TR-12345-1']
+  created_at           timestamp
+  updated_at           timestamp
+
+  indexes {
+    booking_id [name: 'idx_passengers_booking']
   }
 
-  Enum payment_method_type {
-    qris
-    ewallet
-    bank_transfer
+  Note: 'Manifest penumpang. Menyimpan alokasi kursi, status mononim, dan nomor tiket elektronik.'
+}
+
+// ---------------------------------------------------------------------
+// PEMBAYARAN & TRANSAKSI
+// ---------------------------------------------------------------------
+
+Table payment_methods {
+  id         bigint              [pk, increment]
+  code       varchar(30)         [not null, unique, note: 'qris, gopay, bca_va, mandiri_va, dll.']
+  name       varchar(60)         [not null, note: 'Nama tampilan metode bayar']
+  type       payment_method_type [not null]
+  is_active  boolean             [not null, default: true]
+  sort_order smallint            [not null, default: 0]
+
+  Note: 'Katalog metode pembayaran: QRIS seluler, e-wallet, dan virtual account perbankan.'
+}
+
+Table payments {
+  id                bigint         [pk, increment]
+  booking_id        bigint         [not null]
+  payment_method_id bigint         [not null]
+  reference_code    varchar(60)    [not null, unique, note: 'Nomor VA / ID transaksi / payload QR']
+  amount            integer        [not null, note: 'Sama dengan bookings.total_amount']
+  status            payment_status [not null, default: 'pending']
+  expires_at        datetime       [not null]
+  paid_at           datetime       [null]
+  created_at        timestamp
+  updated_at        timestamp
+
+  indexes {
+    (booking_id, status) [name: 'idx_payments_booking']
   }
 
-  // ---------------------------------------------------------------------
-  // AKUN
-  // ---------------------------------------------------------------------
+  Note: 'Catatan transaksi pembayaran pemesanan.'
+}
 
-  Table users {
-    id         bigint       [pk, increment]
-    name       varchar(100) [not null]
-    email      varchar(150) [not null, unique]
-    phone      varchar(20)
-    password   varchar(255) [not null, note: 'Hash bcrypt']
-    created_at timestamp
-    updated_at timestamp
+// ---------------------------------------------------------------------
+// RELASI ANTAR TABEL
+// ---------------------------------------------------------------------
 
-    Note: 'Akun penumpang. Satu-satunya jenis pengguna (tidak ada admin).'
-  }
+Ref: flights.airline_id > airlines.id
+Ref: flights.origin_airport_id > airports.id
+Ref: flights.destination_airport_id > airports.id
+Ref: flights.transit_airport_id > airports.id
+Ref: flight_fares.flight_id > flights.id [delete: cascade]
 
-  // ---------------------------------------------------------------------
-  // DATA MASTER PENERBANGAN
-  // ---------------------------------------------------------------------
+Ref: bookings.user_id > users.id
+Ref: bookings.flight_id > flights.id
+Ref: bookings.return_flight_id > flights.id
+Ref: booking_passengers.booking_id > bookings.id [delete: cascade]
 
-  Table airports {
-    id        bigint       [pk, increment]
-    iata_code char(3)      [not null, unique, note: 'Contoh: CGK, DPS, SUB']
-    name      varchar(150) [not null, note: 'Nama bandara lengkap']
-    city      varchar(100) [not null]
-    timezone  varchar(40)  [not null, default: 'Asia/Jakarta', note: 'Asia/Jakarta (WIB), Asia/Makassar (WITA), Asia/Jayapura (WIT)']
-    latitude  decimal(9,6) [not null, note: 'Untuk animasi peta rute']
-    longitude decimal(9,6) [not null, note: 'Untuk animasi peta rute']
-
-    Note: 'Daftar bandara. Dipakai untuk autocomplete, rute, zona waktu, dan peta animasi.'
-  }
-
-  Table airlines {
-    id          bigint      [pk, increment]
-    code        varchar(3)  [not null, unique, note: 'Kode maskapai, contoh: NA']
-    name        varchar(100) [not null, note: 'Nama fiktif untuk keperluan tugas']
-    brand_color varchar(7)  [not null, default: '#0E2A47', note: 'Warna hex untuk tampilan kartu']
-
-    Note: 'Daftar maskapai (fiktif).'
-  }
-
-  Table flights {
-    id                     bigint      [pk, increment]
-    airline_id             bigint      [not null]
-    flight_number          varchar(10) [not null, note: 'Contoh: NA201']
-    origin_airport_id      bigint      [not null]
-    destination_airport_id bigint      [not null]
-    departure_at           datetime    [not null, note: 'UTC']
-    arrival_at             datetime    [not null, note: 'UTC']
-    created_at             timestamp
-    updated_at             timestamp
-
-    indexes {
-      (origin_airport_id, destination_airport_id, departure_at) [name: 'idx_flights_search']
-      (airline_id, flight_number, departure_at) [unique, name: 'uq_flights_schedule']
-    }
-
-    Note: 'Satu baris = satu jadwal penerbangan pada satu tanggal dan jam tertentu. Dibangkitkan oleh seeder.'
-  }
-
-  Table flight_fares {
-    id          bigint      [pk, increment]
-    flight_id   bigint      [not null]
-    cabin_class cabin_class [not null]
-    price       integer     [not null, note: 'Harga per penumpang (Rp)']
-    seats_total smallint    [not null, note: 'Kapasitas kursi kelas ini']
-
-    indexes {
-      (flight_id, cabin_class) [unique, name: 'uq_fare_per_cabin']
-    }
-
-    Note: 'Harga dan kapasitas per kelas kabin untuk satu penerbangan. Sisa kursi dihitung, bukan disimpan.'
-  }
-
-  // ---------------------------------------------------------------------
-  // PEMESANAN
-  // ---------------------------------------------------------------------
-
-  Table bookings {
-    id              bigint         [pk, increment]
-    booking_code    varchar(8)     [not null, unique, note: 'Kode pesanan tampil ke pengguna, contoh: 1T8K2QZ']
-    user_id         bigint         [not null]
-    flight_id       bigint         [not null]
-    cabin_class     cabin_class    [not null]
-    passenger_count tinyint        [not null, note: '1 sampai 5']
-    unit_price      integer        [not null, note: 'Snapshot harga per penumpang saat dipesan']
-    admin_fee       integer        [not null, default: 5000]
-    total_amount    integer        [not null, note: 'unit_price x passenger_count + admin_fee']
-    contact_name    varchar(100)   [not null]
-    contact_email   varchar(150)   [not null]
-    contact_phone   varchar(20)    [not null]
-    status          booking_status [not null, default: 'pending_payment']
-    expires_at      datetime       [not null, note: 'Batas bayar: waktu dibuat + 15 menit']
-    paid_at         datetime
-    created_at      timestamp
-    updated_at      timestamp
-
-    indexes {
-      (user_id, created_at) [name: 'idx_bookings_user']
-      (flight_id, status) [name: 'idx_bookings_flight_status']
-    }
-
-    Note: 'Satu pesanan = satu penerbangan, satu kelas, 1-5 penumpang.'
-  }
-
-  Table booking_passengers {
-    id            bigint      [pk, increment]
-    booking_id    bigint      [not null]
-    title         varchar(10) [not null, note: 'Tn / Ny / Nn']
-    full_name     varchar(100) [not null, note: 'Sesuai identitas']
-    id_number     varchar(20) [not null, note: 'NIK atau nomor paspor (dummy)']
-    seat_number   varchar(4)  [note: 'Contoh: 12A. Kosong jika belum dipilih']
-    ticket_number varchar(16) [unique, note: 'Terisi saat pesanan paid. Contoh: 1T-0000123456']
-    created_at    timestamp
-    updated_at    timestamp
-
-    indexes {
-      booking_id [name: 'idx_passengers_booking']
-    }
-
-    Note: 'Penumpang pada pesanan. Satu penumpang = satu kursi = satu e-ticket.'
-  }
-
-  // ---------------------------------------------------------------------
-  // PEMBAYARAN (DUMMY)
-  // ---------------------------------------------------------------------
-
-  Table payment_methods {
-    id         bigint              [pk, increment]
-    code       varchar(30)         [not null, unique, note: 'qris, gopay, ovo, dana, shopeepay, bca_va, bni_va, bri_va, mandiri_va']
-    name       varchar(60)         [not null, note: 'Nama tampilan']
-    type       payment_method_type [not null]
-    is_active  boolean             [not null, default: true]
-    sort_order smallint            [not null, default: 0]
-
-    Note: 'Daftar metode bayar dummy: QRIS, e-wallet, dan transfer bank (virtual account).'
-  }
-
-  Table payments {
-    id                bigint         [pk, increment]
-    booking_id        bigint         [not null]
-    payment_method_id bigint         [not null]
-    reference_code    varchar(40)    [not null, unique, note: 'Nomor VA / ID transaksi / isi QR dummy']
-    amount            integer        [not null, note: 'Sama dengan bookings.total_amount']
-    status            payment_status [not null, default: 'pending']
-    expires_at        datetime       [not null]
-    paid_at           datetime
-    created_at        timestamp
-    updated_at        timestamp
-
-    indexes {
-      (booking_id, status) [name: 'idx_payments_booking']
-    }
-
-    Note: 'Satu percobaan pembayaran. Satu pesanan boleh punya beberapa percobaan jika yang sebelumnya gagal.'
-  }
-
-  // ---------------------------------------------------------------------
-  // RELASI
-  // ---------------------------------------------------------------------
-
-  Ref: flights.airline_id > airlines.id
-  Ref: flights.origin_airport_id > airports.id
-  Ref: flights.destination_airport_id > airports.id
-  Ref: flight_fares.flight_id > flights.id [delete: cascade]
-
-  Ref: bookings.user_id > users.id
-  Ref: bookings.flight_id > flights.id
-  Ref: booking_passengers.booking_id > bookings.id [delete: cascade]
-
-  Ref: payments.booking_id > bookings.id
-  Ref: payments.payment_method_id > payment_methods.id
+Ref: payments.booking_id > bookings.id
+Ref: payments.payment_method_id > payment_methods.id

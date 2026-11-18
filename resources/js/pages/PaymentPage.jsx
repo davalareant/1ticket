@@ -1,15 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../api/client';
-import Stepper from '../components/Stepper';
-import PaymentCountdown from '../components/PaymentCountdown';
-import AirplaneLoader from '../components/AirplaneLoader';
+import RunwayStepper from '../components/aviation/RunwayStepper';
+import TakeoffSequence from '../components/aviation/TakeoffSequence';
+import HoldingLoader from '../components/aviation/HoldingLoader';
 import {
-    CreditCard, QrCode, Smartphone, Building, CheckCircle2,
-    XCircle, Copy, AlertTriangle, ArrowRight, Plane, Check
+    QrCode, Smartphone, Building, CheckCircle2,
+    XCircle, Copy, AlertTriangle, ArrowRight, Download, ExternalLink, RefreshCw
 } from 'lucide-react';
+import { formatRupiah } from '../utils/formatters';
 
 export default function PaymentPage() {
     const { kode } = useParams();
@@ -23,13 +23,15 @@ export default function PaymentPage() {
     const [loading, setLoading] = useState(true);
     const [paying, setPaying] = useState(false);
     const [simulating, setSimulating] = useState(false);
+    const [verifying, setVerifying] = useState(false);
     const [error, setError] = useState('');
     const [copied, setCopied] = useState(false);
+    const [showTakeoff, setShowTakeoff] = useState(false);
 
-    // Success Celebration Animation Modal
-    const [showSuccessModal, setShowSuccessModal] = useState(false);
+    // Countdown state (in seconds)
+    const [secondsLeft, setSecondsLeft] = useState(15 * 60);
+    const [inGracePeriod, setInGracePeriod] = useState(false);
 
-    // Fetch booking details and payment methods
     const loadBookingData = () => {
         setLoading(true);
         Promise.all([api.getBooking(kode), api.getPaymentMethods()])
@@ -37,13 +39,29 @@ export default function PaymentPage() {
                 setBooking(bData);
                 setPaymentMethods(mData);
 
-                // Check if already paid
                 if (bData.status === 'paid') {
                     navigate(`/tiket/${bData.booking_code}`, { replace: true });
                     return;
                 }
 
-                // If already has an active pending payment, set it
+                // Compute time remaining
+                if (bData.expires_at) {
+                    const expiry = new Date(bData.expires_at).getTime();
+                    const now = Date.now();
+                    const diff = Math.floor((expiry - now) / 1000);
+                    if (diff > 0) {
+                        setSecondsLeft(diff);
+                        setInGracePeriod(false);
+                    } else if (diff > -180) {
+                        // within 3-minute grace period
+                        setSecondsLeft(0);
+                        setInGracePeriod(true);
+                    } else {
+                        setSecondsLeft(0);
+                        setInGracePeriod(false);
+                    }
+                }
+
                 const existingPending = bData.payments?.find((p) => p.status === 'pending');
                 if (existingPending) {
                     setActivePayment(existingPending);
@@ -51,16 +69,11 @@ export default function PaymentPage() {
                 } else if (mData.length > 0) {
                     const defaultMethodId = mData[0].id;
                     setSelectedMethodId(defaultMethodId);
-                    // Otomatis buat invoice/tagihan awal jika belum ada pending payment
                     api.initiatePayment(kode, defaultMethodId)
                         .then((res) => {
-                            if (res && res.payment) {
-                                setActivePayment(res.payment);
-                            }
+                            if (res?.payment) setActivePayment(res.payment);
                         })
-                        .catch((e) => {
-                            console.error('Auto initiate payment error:', e);
-                        });
+                        .catch((e) => console.error('Auto initiate payment error:', e));
                 }
             })
             .catch((err) => {
@@ -75,15 +88,21 @@ export default function PaymentPage() {
         loadBookingData();
     }, [kode]);
 
-    const formatRp = (num) => {
-        return new Intl.NumberFormat('id-ID', {
-            style: 'currency',
-            currency: 'IDR',
-            maximumFractionDigits: 0,
-        }).format(num);
-    };
+    // Countdown Timer Interval
+    useEffect(() => {
+        const interval = setInterval(() => {
+            setSecondsLeft((prev) => {
+                if (prev > 1) return prev - 1;
+                if (prev === 1) {
+                    setInGracePeriod(true);
+                    return 0;
+                }
+                return 0;
+            });
+        }, 1000);
+        return () => clearInterval(interval);
+    }, []);
 
-    // Initiate payment with chosen method
     const handleSelectAndPay = async (methodId) => {
         setSelectedMethodId(methodId);
         setPaying(true);
@@ -99,14 +118,12 @@ export default function PaymentPage() {
         }
     };
 
-    // Simulate payment
     const handleSimulate = async (action) => {
         setSimulating(true);
         setError('');
 
         try {
             let currentPayment = activePayment;
-            // Jika belum ada activePayment, inisiasikan pembayaran terlebih dahulu
             if (!currentPayment) {
                 const targetMethodId = selectedMethodId || paymentMethods[0]?.id;
                 if (!targetMethodId) throw new Error('Metode pembayaran belum dipilih.');
@@ -115,14 +132,10 @@ export default function PaymentPage() {
                 setActivePayment(currentPayment);
             }
 
-            const res = await api.simulatePayment(currentPayment.reference_code, action);
+            await api.simulatePayment(currentPayment.reference_code, action);
 
             if (action === 'success') {
-                // Show takeoff celebration modal
-                setShowSuccessModal(true);
-                setTimeout(() => {
-                    navigate(`/tiket/${booking.booking_code}`);
-                }, 2000);
+                setShowTakeoff(true);
             } else {
                 setError('Simulasi pembayaran GAGAL. Silakan coba kembali atau pilih metode pembayaran lain.');
                 loadBookingData();
@@ -134,7 +147,23 @@ export default function PaymentPage() {
         }
     };
 
-    // Cancel booking
+    const handleVerifyNow = async () => {
+        setVerifying(true);
+        setError('');
+        try {
+            const res = await api.verifyPayment(booking.booking_code);
+            if (res.booking?.status === 'paid') {
+                setShowTakeoff(true);
+            } else {
+                setError('Pembayaran belum terdeteksi. Sistem masih memeriksa status transfer...');
+            }
+        } catch (err) {
+            setError(err.message || 'Gagal memverifikasi status pembayaran.');
+        } finally {
+            setVerifying(false);
+        }
+    };
+
     const handleCancel = async () => {
         if (!window.confirm('Apakah Anda yakin ingin membatalkan pesanan ini?')) return;
         try {
@@ -151,141 +180,151 @@ export default function PaymentPage() {
         setTimeout(() => setCopied(false), 2000);
     };
 
+    const handleDownloadQR = () => {
+        const svg = document.getElementById('qris-svg');
+        if (!svg) return;
+        const svgData = new XMLSerializer().serializeToString(svg);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        const img = new Image();
+        img.onload = () => {
+            canvas.width = 300;
+            canvas.height = 300;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, 300, 300);
+            ctx.drawImage(img, 20, 20, 260, 260);
+            const a = document.createElement('a');
+            a.download = `QRIS_1Tiket_${booking?.booking_code || 'order'}.png`;
+            a.href = canvas.toDataURL('image/png');
+            a.click();
+        };
+        img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgData)));
+    };
+
     if (loading) {
         return (
-            <div className="min-h-screen bg-[#F6F8FA]">
-                <Stepper currentStep={4} />
-                <AirplaneLoader message="Memuat tagihan pembayaran…" />
+            <div className="min-h-screen bg-sky-25 pb-24">
+                <RunwayStepper currentStep={4} />
+                <HoldingLoader message="Memuat tagihan pembayaran..." />
             </div>
         );
     }
 
     if (!booking) {
         return (
-            <div className="min-h-screen bg-[#F6F8FA] p-8 text-center">
-                <p className="text-red-600 font-bold">Pesanan tidak ditemukan.</p>
+            <div className="min-h-screen bg-sky-25 p-8 text-center">
+                <p className="text-stop font-bold">Pesanan tidak ditemukan.</p>
             </div>
         );
     }
 
     const currentMethod = paymentMethods.find((m) => m.id === selectedMethodId);
-    const isExpired = booking.status === 'expired';
+    const isExpired = booking.status === 'expired' && !inGracePeriod;
     const isCancelled = booking.status === 'cancelled';
 
+    const minutes = Math.floor(secondsLeft / 60);
+    const seconds = secondsLeft % 60;
+    const timerDisplay = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+
     return (
-        <div className="min-h-screen bg-[#F6F8FA] pb-24 relative">
-            <div className="bg-white border-b border-[#CBD5E1]/60">
-                <Stepper currentStep={4} />
-            </div>
+        <div className="min-h-screen bg-sky-25 pb-24 relative">
+            <RunwayStepper currentStep={4} />
 
-            {/* Success Celebration Overlay */}
-            <AnimatePresence>
-                {showSuccessModal && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="fixed inset-0 z-50 bg-[#0E2A47]/90 backdrop-blur-md flex flex-col items-center justify-center p-4 text-white"
-                    >
-                        <motion.div
-                            initial={{ scale: 0 }}
-                            animate={{ scale: 1 }}
-                            transition={{ type: 'spring', damping: 15 }}
-                            className="w-24 h-24 rounded-full bg-emerald-500 text-white flex items-center justify-center mb-6 shadow-2xl"
-                        >
-                            <Check className="w-14 h-14 stroke-[3]" />
-                        </motion.div>
-
-                        {/* Animated Airplane Taking Off */}
-                        <motion.div
-                            initial={{ y: 0, scale: 0.8 }}
-                            animate={{
-                                y: -300,
-                                x: 120,
-                                scale: 1.4,
-                                rotate: -25,
-                                opacity: [1, 1, 0],
-                            }}
-                            transition={{ duration: 1.6, ease: [0.16, 1, 0.3, 1] }}
-                            className="w-16 h-16 bg-[#F26A21] rounded-2xl flex items-center justify-center text-white shadow-xl mb-4"
-                        >
-                            <Plane className="w-9 h-9 fill-white" />
-                        </motion.div>
-
-                        <h2 className="text-3xl font-black text-center tracking-tight">
-                            Pembayaran Berhasil!
-                        </h2>
-                        <p className="text-[#CFE5F5] text-sm mt-2 text-center">
-                            Menerbitkan Boarding Pass digital untuk penerbangan Anda…
-                        </p>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-
-            <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-8 space-y-6">
-                {/* 15-Minute Countdown Ring */}
-                <PaymentCountdown
-                    expiresAt={booking.expires_at}
-                    onExpired={() => loadBookingData()}
+            {/* S5 Takeoff Sequence on Payment Success */}
+            {showTakeoff && (
+                <TakeoffSequence
+                    onComplete={() => navigate(`/tiket/${booking.booking_code}`)}
                 />
+            )}
+
+            <div className="max-w-5xl mx-auto px-4 sm:px-6">
+                {/* Header & Status Timer */}
+                <div className="bg-cloud-0 rounded-xl p-5 border border-cloud-200 shadow-sm mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs font-mono text-cloud-600 uppercase">Kode Booking:</span>
+                            <span className="font-mono font-bold text-base text-sky-950 bg-sky-50 px-2 py-0.5 rounded border border-sky-200">
+                                {booking.booking_code}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => handleCopy(booking.booking_code)}
+                                className="text-xs text-sky-600 hover:text-sky-700 font-medium ml-1 cursor-pointer"
+                            >
+                                {copied ? 'Tersalin' : 'Salin'}
+                            </button>
+                        </div>
+                        <p className="text-xs text-cloud-600 mt-1">
+                            {booking.flight?.origin?.city} → {booking.flight?.destination?.city} · {booking.passenger_count} Penumpang
+                        </p>
+                    </div>
+
+                    {/* Timer Box */}
+                    <div className="flex items-center gap-3">
+                        {inGracePeriod ? (
+                            <div className="bg-beacon-bg border border-beacon/40 rounded-lg p-2.5 text-xs text-beacon-ink">
+                                <span className="font-bold block">Grace Period 3 Menit</span>
+                                <span>Menunggu verifikasi transfer terakhir bank...</span>
+                            </div>
+                        ) : isExpired ? (
+                            <div className="bg-stop-bg border border-stop/30 rounded-lg p-2.5 text-xs text-stop font-semibold">
+                                Waktu pembayaran telah habis
+                            </div>
+                        ) : (
+                            <div className="text-right">
+                                <span className="text-[11px] text-cloud-600 block">Sisa Waktu Bayar:</span>
+                                <span className="font-mono font-bold text-xl text-beacon-ink tabular-nums">
+                                    {timerDisplay}
+                                </span>
+                            </div>
+                        )}
+                    </div>
+                </div>
 
                 {error && (
-                    <div className="p-4 bg-red-50 border border-red-200 text-red-700 text-sm font-semibold rounded-2xl flex items-center gap-2">
-                        <AlertTriangle className="w-5 h-5 shrink-0" />
+                    <div className="mb-6 p-4 rounded-xl bg-stop-bg border border-stop/30 text-stop text-xs flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
                         <span>{error}</span>
                     </div>
                 )}
 
-                {/* Booking Total Card */}
-                <div className="bg-white rounded-3xl p-6 border border-[#CBD5E1]/70 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div>
-                        <span className="text-xs uppercase tracking-wider font-bold text-[#5B6B7B]">
-                            Kode Booking: <span className="font-mono text-[#0E2A47] font-black">{booking.booking_code}</span>
-                        </span>
-                        <h3 className="text-lg font-bold text-[#0E2A47] mt-0.5">
-                            Total Tagihan Pembayaran
-                        </h3>
-                    </div>
-
-                    <div className="text-right">
-                        <span className="font-mono text-3xl font-black text-[#F26A21]">
-                            {formatRp(booking.total_amount)}
-                        </span>
-                        <p className="text-xs text-[#5B6B7B]">
-                            Termasuk biaya layanan Rp 5.000
-                        </p>
-                    </div>
-                </div>
-
-                {isExpired ? (
-                    <div className="bg-red-50 border border-red-200 rounded-3xl p-8 text-center space-y-3">
-                        <XCircle className="w-12 h-12 text-red-500 mx-auto" />
-                        <h3 className="text-xl font-bold text-red-800">Pesanan Kedaluwarsa</h3>
-                        <p className="text-sm text-red-600 max-w-md mx-auto">
-                            Waktu 15 menit telah terlampaui. Kursi penerbangan telah dilepas. Silakan lakukan pencarian dan pemesanan kembali.
+                {isCancelled ? (
+                    <div className="bg-cloud-0 rounded-xl p-8 border border-cloud-200 text-center max-w-md mx-auto">
+                        <XCircle className="w-12 h-12 text-stop mx-auto mb-3" />
+                        <h3 className="text-lg font-bold text-sky-950">Pesanan Telah Dibatalkan</h3>
+                        <p className="text-xs text-cloud-600 mt-1 mb-6">
+                            Kursi pada penerbangan ini telah dilepaskan kembali ke publik.
                         </p>
                         <button
-                            onClick={() => navigate('/')}
-                            className="mt-4 px-6 py-2.5 bg-[#0E2A47] text-white font-bold rounded-xl text-sm"
+                            onClick={() => navigate('/cari')}
+                            className="px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold"
                         >
-                            Cari Tiket Baru
+                            Cari Penerbangan Lain
                         </button>
                     </div>
-                ) : isCancelled ? (
-                    <div className="bg-gray-50 border border-gray-200 rounded-3xl p-8 text-center space-y-3">
-                        <XCircle className="w-12 h-12 text-gray-500 mx-auto" />
-                        <h3 className="text-xl font-bold text-gray-800">Pesanan Dibatalkan</h3>
-                        <p className="text-sm text-gray-600">Pesanan ini telah dibatalkan.</p>
+                ) : isExpired ? (
+                    <div className="bg-cloud-0 rounded-xl p-8 border border-cloud-200 text-center max-w-md mx-auto">
+                        <AlertTriangle className="w-12 h-12 text-beacon mx-auto mb-3" />
+                        <h3 className="text-lg font-bold text-sky-950">Batas Waktu Pembayaran Habis</h3>
+                        <p className="text-xs text-cloud-600 mt-1 mb-6">
+                            Pesanan Anda telah kedaluwarsa. Silakan lakukan pencarian ulang dengan jadwal yang sama.
+                        </p>
+                        <button
+                            onClick={() => navigate('/cari')}
+                            className="px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold"
+                        >
+                            Cari Lagi Jadwal Ini
+                        </button>
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                        {/* Left: Choose Payment Method */}
+                        {/* Left: Payment Method Selection */}
                         <div className="md:col-span-5 space-y-4">
-                            <h4 className="text-sm font-bold text-[#0E2A47]">
+                            <h4 className="text-xs uppercase font-bold tracking-wider text-cloud-600">
                                 Pilih Metode Pembayaran
                             </h4>
 
-                            <div className="space-y-2.5">
+                            <div className="space-y-2">
                                 {paymentMethods.map((m) => {
                                     const isSelected = selectedMethodId === m.id;
                                     return (
@@ -294,30 +333,30 @@ export default function PaymentPage() {
                                             type="button"
                                             id={`method-${m.code}`}
                                             onClick={() => handleSelectAndPay(m.id)}
-                                            className={`w-full p-4 rounded-2xl border text-left transition-all flex items-center justify-between cursor-pointer ${
+                                            className={`w-full p-3.5 rounded-xl border text-left transition-all flex items-center justify-between cursor-pointer ${
                                                 isSelected
-                                                    ? 'bg-[#0E2A47] text-white border-[#0E2A47] shadow-md scale-101'
-                                                    : 'bg-white hover:bg-[#F6F8FA] border-[#CBD5E1] text-[#0E2A47]'
+                                                    ? 'bg-sky-50 text-sky-950 border-sky-500 shadow-sm'
+                                                    : 'bg-cloud-0 hover:bg-sky-25 border-cloud-200 text-sky-950'
                                             }`}
                                         >
                                             <div className="flex items-center gap-3">
                                                 {m.type === 'qris' ? (
-                                                    <QrCode className={`w-5 h-5 ${isSelected ? 'text-[#F26A21]' : 'text-[#5B6B7B]'}`} />
+                                                    <QrCode className="w-5 h-5 text-sky-600" />
                                                 ) : m.type === 'ewallet' ? (
-                                                    <Smartphone className={`w-5 h-5 ${isSelected ? 'text-[#F26A21]' : 'text-[#5B6B7B]'}`} />
+                                                    <Smartphone className="w-5 h-5 text-sky-600" />
                                                 ) : (
-                                                    <Building className={`w-5 h-5 ${isSelected ? 'text-[#F26A21]' : 'text-[#5B6B7B]'}`} />
+                                                    <Building className="w-5 h-5 text-sky-600" />
                                                 )}
                                                 <div>
-                                                    <p className="font-bold text-sm leading-tight">{m.name}</p>
-                                                    <span className={`text-[10px] uppercase font-semibold ${isSelected ? 'text-[#CFE5F5]' : 'text-[#5B6B7B]'}`}>
-                                                        {m.type === 'qris' ? 'QR Code Instan' : m.type === 'ewallet' ? 'E-Wallet' : 'Virtual Account'}
+                                                    <p className="font-semibold text-sm leading-tight text-sky-950">{m.name}</p>
+                                                    <span className="text-[10px] text-cloud-600 uppercase font-mono">
+                                                        {m.type === 'qris' ? 'QRIS Nasional' : m.type === 'ewallet' ? 'Dompet Digital' : 'Virtual Account'}
                                                     </span>
                                                 </div>
                                             </div>
 
                                             <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                                                isSelected ? 'border-[#F26A21] bg-[#F26A21]' : 'border-[#CBD5E1]'
+                                                isSelected ? 'border-sky-600 bg-sky-600' : 'border-cloud-300'
                                             }`}>
                                                 {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                                             </div>
@@ -326,133 +365,157 @@ export default function PaymentPage() {
                                 })}
                             </div>
 
-                            {/* Cancel Option */}
                             <div className="pt-2">
                                 <button
                                     type="button"
-                                    id="btn-cancel-booking"
                                     onClick={handleCancel}
-                                    className="text-xs text-red-500 hover:text-red-700 font-bold hover:underline cursor-pointer"
+                                    className="text-xs text-stop hover:underline font-medium cursor-pointer"
                                 >
-                                    Batalkan Pesanan Ini
+                                    Batalkan Reservasi Ini
                                 </button>
                             </div>
                         </div>
 
-                        {/* Right: Payment Instructions & Simulation */}
+                        {/* Right: Payment Instructions, QRIS Actions, & Verification */}
                         <div className="md:col-span-7">
-                            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#CBD5E1]/70 shadow-sm space-y-6">
-                                <div className="border-b border-[#E2E8F0] pb-4">
-                                    <span className="text-xs uppercase font-extrabold text-[#5B6B7B]">
-                                        Instruksi Pembayaran
+                            <div className="bg-cloud-0 rounded-xl p-5 sm:p-6 border border-cloud-200 shadow-sm space-y-5">
+                                <div className="border-b border-cloud-100 pb-3 flex items-center justify-between">
+                                    <div>
+                                        <span className="text-[11px] font-semibold text-cloud-600 uppercase">Instruksi Pembayaran</span>
+                                        <h3 className="text-base font-bold text-sky-950 font-display">
+                                            {currentMethod ? currentMethod.name : 'Pilih Metode'}
+                                        </h3>
+                                    </div>
+                                    <span className="font-mono font-bold text-base text-sky-950">
+                                        {formatRupiah(booking.total_amount)}
                                     </span>
-                                    <h3 className="text-lg font-bold text-[#0E2A47]">
-                                        {currentMethod ? currentMethod.name : 'Pilih Metode'}
-                                    </h3>
                                 </div>
 
                                 {!activePayment || paying ? (
-                                    <div className="py-12 text-center text-sm text-[#5B6B7B]">
-                                        <p>Menyiapkan kode pembayaran…</p>
+                                    <div className="py-10 text-center text-xs text-cloud-600">
+                                        Menyiapkan data pembayaran...
                                     </div>
                                 ) : currentMethod?.type === 'qris' ? (
-                                    /* QRIS View with Scanning Beam */
-                                    <div className="flex flex-col items-center justify-center py-4 text-center">
-                                        <div className="relative p-4 bg-white rounded-3xl border-2 border-[#0E2A47] shadow-xl overflow-hidden">
-                                            {/* Glowing QR code */}
+                                    /* QRIS Mobile-Friendly View */
+                                    <div className="flex flex-col items-center justify-center py-2 text-center">
+                                        <div className="p-4 bg-cloud-0 rounded-2xl border-2 border-sky-950 shadow-md">
                                             <QRCodeSVG
+                                                id="qris-svg"
                                                 value={activePayment.reference_code}
                                                 size={180}
                                                 level="H"
                                             />
-                                            {/* Red/Orange Scanning Laser Beam */}
-                                            <div className="absolute left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#F26A21] to-transparent shadow-[0_0_12px_#F26A21] animate-qr-scan pointer-events-none" />
                                         </div>
 
-                                        <p className="mt-4 text-xs font-bold text-[#0E2A47]">
-                                            Pindai QRIS di atas dengan aplikasi m-Banking atau E-Wallet apa saja
+                                        <p className="mt-3 text-xs font-semibold text-sky-950">
+                                            Scan QRIS menggunakan BCA, Livin', GoPay, OVO, atau ShopeePay
                                         </p>
-                                        <p className="text-[11px] text-[#5B6B7B] mt-0.5 font-mono">
+                                        <p className="text-[11px] font-mono text-cloud-600 mt-0.5">
                                             Ref: {activePayment.reference_code}
                                         </p>
+
+                                        {/* Action Buttons for Mobile QRIS */}
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full mt-4">
+                                            <button
+                                                type="button"
+                                                onClick={handleDownloadQR}
+                                                className="py-2.5 px-3 bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                                            >
+                                                <Download className="w-3.5 h-3.5" />
+                                                <span>Simpan Gambar QR ke Galeri</span>
+                                            </button>
+                                            <a
+                                                href="https://gopay.co.id"
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="py-2.5 px-3 bg-cloud-50 hover:bg-cloud-100 border border-cloud-200 text-sky-950 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                                            >
+                                                <ExternalLink className="w-3.5 h-3.5 text-sky-600" />
+                                                <span>Buka Aplikasi Pembayaran</span>
+                                            </a>
+                                        </div>
                                     </div>
                                 ) : currentMethod?.type === 'bank_transfer' ? (
                                     /* Virtual Account View */
                                     <div className="space-y-4">
-                                        <div className="p-4 bg-[#F6F8FA] rounded-2xl border border-[#CBD5E1]">
-                                            <span className="text-xs text-[#5B6B7B] block">Nomor Virtual Account</span>
+                                        <div className="p-4 bg-sky-25 rounded-xl border border-cloud-200">
+                                            <span className="text-xs text-cloud-600 block">Nomor Virtual Account</span>
                                             <div className="flex items-center justify-between mt-1">
-                                                <span className="font-mono text-xl sm:text-2xl font-black text-[#0E2A47] tracking-wider">
+                                                <span className="font-mono text-xl sm:text-2xl font-bold text-sky-950 tracking-wider">
                                                     {activePayment.reference_code}
                                                 </span>
                                                 <button
                                                     type="button"
-                                                    id="btn-copy-va"
                                                     onClick={() => handleCopy(activePayment.reference_code)}
-                                                    className="px-3 py-1.5 bg-[#0E2A47] hover:bg-[#F26A21] text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
+                                                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1"
                                                 >
                                                     <Copy className="w-3.5 h-3.5" />
-                                                    {copied ? 'Tersalin!' : 'Salin'}
+                                                    {copied ? 'Tersalin' : 'Salin'}
                                                 </button>
                                             </div>
                                         </div>
 
-                                        <div className="text-xs text-[#5B6B7B] space-y-1.5">
-                                            <p className="font-bold text-[#0E2A47]">Petunjuk Transfer:</p>
-                                            <ol className="list-decimal pl-4 space-y-1">
+                                        <div className="text-xs text-cloud-600 space-y-1">
+                                            <p className="font-semibold text-sky-950">Petunjuk Transfer:</p>
+                                            <ol className="list-decimal pl-4 space-y-0.5">
                                                 <li>Buka aplikasi m-Banking atau ATM bank terkait.</li>
-                                                <li>Pilih menu <strong>Transfer Virtual Account</strong>.</li>
-                                                <li>Masukkan nomor Virtual Account di atas.</li>
-                                                <li>Pastikan nominal tagihan tepat <strong>{formatRp(booking.total_amount)}</strong>.</li>
+                                                <li>Pilih menu Transfer Virtual Account.</li>
+                                                <li>Masukkan kode VA di atas dan pastikan jumlah tagihan tepat <strong>{formatRupiah(booking.total_amount)}</strong>.</li>
                                             </ol>
                                         </div>
                                     </div>
                                 ) : (
                                     /* E-Wallet View */
-                                    <div className="space-y-4 text-center py-4">
-                                        <div className="w-16 h-16 rounded-full bg-[#CFE5F5] text-[#0E2A47] flex items-center justify-center mx-auto mb-2">
-                                            <Smartphone className="w-8 h-8 text-[#0E2A47]" />
+                                    <div className="space-y-3 text-center py-4">
+                                        <div className="w-12 h-12 rounded-full bg-sky-100 text-sky-600 flex items-center justify-center mx-auto">
+                                            <Smartphone className="w-6 h-6" />
                                         </div>
-                                        <h4 className="font-bold text-base text-[#0E2A47]">
+                                        <h4 className="font-bold text-sm text-sky-950">
                                             Menunggu Konfirmasi di Aplikasi {currentMethod?.name}
                                         </h4>
-                                        <p className="text-xs text-[#5B6B7B] max-w-xs mx-auto">
-                                            Buka aplikasi {currentMethod?.name} di smartphone Anda dan konfirmasi pembayaran dengan ID Transaksi:
-                                        </p>
-                                        <div className="font-mono font-bold text-base text-[#0E2A47] bg-[#F6F8FA] p-2.5 rounded-xl border border-[#CBD5E1] inline-block">
-                                            {activePayment.reference_code}
+                                        <div className="font-mono font-bold text-sm text-sky-950 bg-sky-25 p-2 rounded-lg border border-cloud-200 inline-block">
+                                            ID: {activePayment.reference_code}
                                         </div>
                                     </div>
                                 )}
 
-                                {/* Simulation Buttons (Section 6: Simulasikan bayar berhasil / gagal) */}
-                                <div className="pt-6 border-t border-[#E2E8F0] space-y-3">
-                                    <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-xs text-amber-800">
-                                        <strong>Mode Simulasi Tugas:</strong> Klik tombol simulasi di bawah untuk menguji hasil transaksi tanpa pembayaran sungguhan.
-                                    </div>
+                                {/* Grace Period Immediate Verification Button */}
+                                <div className="pt-4 border-t border-cloud-100 space-y-3">
+                                    <button
+                                        type="button"
+                                        disabled={verifying}
+                                        onClick={handleVerifyNow}
+                                        className="w-full py-2.5 px-4 bg-cloud-50 hover:bg-cloud-100 border border-cloud-200 text-sky-950 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                                    >
+                                        <RefreshCw className={`w-3.5 h-3.5 ${verifying ? 'animate-spin text-sky-600' : ''}`} />
+                                        <span>Saya Sudah Bayar, Verifikasi Sekarang</span>
+                                    </button>
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        <button
-                                            type="button"
-                                            id="btn-simulate-success"
-                                            disabled={simulating}
-                                            onClick={() => handleSimulate('success')}
-                                            className="py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-400 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
-                                        >
-                                            <CheckCircle2 className="w-4 h-4" />
-                                            <span>Simulasikan Bayar Berhasil</span>
-                                        </button>
-
-                                        <button
-                                            type="button"
-                                            id="btn-simulate-fail"
-                                            disabled={simulating}
-                                            onClick={() => handleSimulate('failed')}
-                                            className="py-3 px-4 bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
-                                        >
-                                            <XCircle className="w-4 h-4" />
-                                            <span>Simulasikan Gagal</span>
-                                        </button>
+                                    {/* Quick Simulation Buttons for Testing/Demo */}
+                                    <div className="bg-sky-50 border border-sky-100 rounded-lg p-3 text-xs">
+                                        <span className="font-semibold text-sky-950 block mb-1.5">Simulasi Transaksi Cepat:</span>
+                                        <div className="flex gap-2">
+                                            <button
+                                                type="button"
+                                                id="btn-simulate-success"
+                                                disabled={simulating}
+                                                onClick={() => handleSimulate('success')}
+                                                className="flex-1 py-2 bg-go hover:bg-go/90 text-white font-semibold rounded text-xs flex items-center justify-center gap-1 cursor-pointer"
+                                            >
+                                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                                <span>Simulasikan Berhasil</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                id="btn-simulate-fail"
+                                                disabled={simulating}
+                                                onClick={() => handleSimulate('failed')}
+                                                className="flex-1 py-2 bg-cloud-0 hover:bg-cloud-100 border border-cloud-200 text-stop font-semibold rounded text-xs flex items-center justify-center gap-1 cursor-pointer"
+                                            >
+                                                <XCircle className="w-3.5 h-3.5" />
+                                                <span>Simulasikan Gagal</span>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -460,28 +523,6 @@ export default function PaymentPage() {
                     </div>
                 )}
             </div>
-
-            {/* Mobile Sticky Simulation Bar */}
-            {!isExpired && !isCancelled && booking && (
-                <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#CBD5E1] p-3.5 shadow-2xl flex items-center justify-between gap-3">
-                    <div>
-                        <span className="text-[10px] text-[#5B6B7B] uppercase font-bold block">Total Bayar</span>
-                        <span className="font-mono text-base font-black text-[#F26A21]">
-                            {formatRp(booking.total_amount)}
-                        </span>
-                    </div>
-                    <button
-                        type="button"
-                        id="btn-simulate-success-mobile"
-                        disabled={simulating}
-                        onClick={() => handleSimulate('success')}
-                        className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-98"
-                    >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>{simulating ? 'Memproses...' : 'Simulasi Bayar Berhasil'}</span>
-                    </button>
-                </div>
-            )}
         </div>
     );
 }

@@ -17,7 +17,8 @@ class FlightController extends Controller
         $validated = $request->validate([
             'origin' => 'required|string|size:3',
             'destination' => 'required|string|size:3|different:origin',
-            'date' => 'required|date_format:Y-m-d',
+            'date' => 'required_without:departure_date|nullable|date_format:Y-m-d',
+            'departure_date' => 'required_without:date|nullable|date_format:Y-m-d',
             'passengers' => 'nullable|integer|min:1|max:5',
             'cabin' => 'nullable|string|in:economy,business',
             'sort' => 'nullable|string|in:price_asc,departure_asc,duration_asc',
@@ -27,7 +28,7 @@ class FlightController extends Controller
 
         $originCode = strtoupper($validated['origin']);
         $destCode = strtoupper($validated['destination']);
-        $dateStr = $validated['date'];
+        $dateStr = $validated['date'] ?? $validated['departure_date'];
         $passengers = (int) ($validated['passengers'] ?? 1);
         $cabin = $validated['cabin'] ?? 'economy';
 
@@ -65,24 +66,24 @@ class FlightController extends Controller
         $utcStart = $localStart->copy()->setTimezone('UTC');
         $utcEnd = $localEnd->copy()->setTimezone('UTC');
 
-        // Subquery for taken seats
-        $nowUtc = Carbon::now('UTC')->toDateTimeString();
+        // Subquery for taken seats with 3-minute grace period buffer
+        $cutoffUtc = Carbon::now('UTC')->subMinutes(3)->toDateTimeString();
 
         $takenSeatsSub = DB::table('booking_passengers')
             ->join('bookings', 'bookings.id', '=', 'booking_passengers.booking_id')
             ->select('bookings.flight_id', DB::raw('COUNT(*) as taken_count'))
             ->where('bookings.cabin_class', $cabin)
-            ->where(function ($query) use ($nowUtc) {
+            ->where(function ($query) use ($cutoffUtc) {
                 $query->where('bookings.status', 'paid')
-                      ->orWhere(function ($q) use ($nowUtc) {
-                          $q->where('bookings.status', 'pending_payment')
-                            ->where('bookings.expires_at', '>', $nowUtc);
+                      ->orWhere(function ($q) use ($cutoffUtc) {
+                          $q->whereIn('bookings.status', ['pending_payment', 'grace_period'])
+                            ->where('bookings.expires_at', '>', $cutoffUtc);
                       });
             })
             ->groupBy('bookings.flight_id');
 
         $query = Flight::query()
-            ->with(['airline', 'originAirport', 'destinationAirport'])
+            ->with(['airline', 'originAirport', 'destinationAirport', 'transitAirport'])
             ->join('airlines', 'airlines.id', '=', 'flights.airline_id')
             ->join('flight_fares', function ($join) use ($cabin) {
                 $join->on('flight_fares.flight_id', '=', 'flights.id')
@@ -99,9 +100,11 @@ class FlightController extends Controller
                 'flight_fares.price as fare_price',
                 'flight_fares.seats_total as fare_seats_total',
                 DB::raw('(flight_fares.seats_total - COALESCE(taken.taken_count, 0)) as seats_left'),
-                DB::raw('TIMESTAMPDIFF(MINUTE, flights.departure_at, flights.arrival_at) as duration_minutes')
+                DB::raw(DB::getDriverName() === 'sqlite'
+                    ? "CAST((strftime('%s', flights.arrival_at) - strftime('%s', flights.departure_at)) / 60 AS INTEGER) as duration_minutes"
+                    : 'TIMESTAMPDIFF(MINUTE, flights.departure_at, flights.arrival_at) as duration_minutes')
             )
-            ->having('seats_left', '>=', $passengers);
+            ->whereRaw('(flight_fares.seats_total - COALESCE(taken.taken_count, 0)) >= ?', [$passengers]);
 
         // Filters
         if (!empty($validated['airline_id'])) {
@@ -167,7 +170,37 @@ class FlightController extends Controller
                 'local_departure_date' => $depCarbon->format('Y-m-d'),
                 'local_arrival_date' => $arrCarbon->format('Y-m-d'),
                 'duration_minutes' => (int) $f->duration_minutes,
+                'aircraft_type' => $f->aircraft_type ?? 'Boeing 737-800',
+                'is_wide_body' => (bool) ($f->is_wide_body ?? false),
+                'transit_airport_id' => $f->transit_airport_id,
+                'transit_duration_minutes' => $f->transit_duration_minutes ? (int) $f->transit_duration_minutes : null,
+                'transit_airport' => $f->transitAirport ? [
+                    'id' => $f->transitAirport->id,
+                    'iata_code' => $f->transitAirport->iata_code,
+                    'name' => $f->transitAirport->name,
+                    'city' => $f->transitAirport->city,
+                ] : null,
+                'is_transit' => !empty($f->transit_airport_id),
+                'transit_info' => $f->transitAirport ? [
+                    'airport' => [
+                        'id' => $f->transitAirport->id,
+                        'iata_code' => $f->transitAirport->iata_code,
+                        'name' => $f->transitAirport->name,
+                        'city' => $f->transitAirport->city,
+                    ],
+                    'duration_minutes' => (int) $f->transit_duration_minutes,
+                    'formatted' => 'Transit ' . floor($f->transit_duration_minutes / 60) . 'j ' . ($f->transit_duration_minutes % 60) . 'm di ' . $f->transitAirport->city . ' (' . $f->transitAirport->iata_code . ')',
+                ] : null,
+                'status' => $f->status ?? 'scheduled',
                 'price' => (int) $f->fare_price,
+                'fare_breakdown_preview' => [
+                    'base_fare' => (int) $f->fare_price,
+                    'pjp2u' => 100000,
+                    'iwjr' => 5000,
+                    'ppn_11' => (int) round($f->fare_price * 0.11),
+                    'service_fee' => 25000,
+                    'total_per_pax' => (int) ($f->fare_price + 100000 + 5000 + round($f->fare_price * 0.11)),
+                ],
                 'seats_total' => (int) $f->fare_seats_total,
                 'seats_left' => (int) $f->seats_left,
                 'time_slot' => $timeSlot,
@@ -216,6 +249,103 @@ class FlightController extends Controller
         ]);
     }
 
+    public function calendar(Request $request)
+    {
+        $validated = $request->validate([
+            'from' => 'nullable|string|size:3',
+            'origin' => 'nullable|string|size:3',
+            'to' => 'nullable|string|size:3',
+            'destination' => 'nullable|string|size:3',
+            'month' => 'nullable|date_format:Y-m',
+            'cabin' => 'nullable|string|in:economy,business',
+        ]);
+
+        $fromCode = strtoupper($validated['from'] ?? $validated['origin'] ?? '');
+        $toCode = strtoupper($validated['to'] ?? $validated['destination'] ?? '');
+        $monthStr = $validated['month'] ?? Carbon::now()->format('Y-m');
+        $cabin = $validated['cabin'] ?? 'economy';
+
+        if (empty($fromCode) || empty($toCode)) {
+            return response()->json([
+                'message' => 'Parameter from (origin) dan to (destination) wajib diisi.',
+            ], 422);
+        }
+
+        $originAirport = Airport::where('iata_code', $fromCode)->first();
+        if (!$originAirport && $fromCode === 'YIA') $originAirport = Airport::where('iata_code', 'JOG')->first();
+        elseif (!$originAirport && $fromCode === 'JOG') $originAirport = Airport::where('iata_code', 'YIA')->first();
+
+        $destAirport = Airport::where('iata_code', $toCode)->first();
+        if (!$destAirport && $toCode === 'YIA') $destAirport = Airport::where('iata_code', 'JOG')->first();
+        elseif (!$destAirport && $toCode === 'JOG') $destAirport = Airport::where('iata_code', 'YIA')->first();
+
+        if (!$originAirport || !$destAirport) {
+            return response()->json([
+                'message' => 'Bandara asal atau tujuan tidak ditemukan.',
+                'fares' => [],
+            ], 404);
+        }
+
+        $originTz = $originAirport->timezone ?: 'Asia/Jakarta';
+        $startOfMonth = Carbon::createFromFormat('Y-m-d', "{$monthStr}-01", $originTz)->startOfMonth();
+        $endOfMonth = $startOfMonth->copy()->endOfMonth();
+
+        $utcStart = $startOfMonth->copy()->setTimezone('UTC');
+        $utcEnd = $endOfMonth->copy()->setTimezone('UTC');
+
+        $flights = DB::table('flights')
+            ->join('flight_fares', function ($join) use ($cabin) {
+                $join->on('flight_fares.flight_id', '=', 'flights.id')
+                     ->where('flight_fares.cabin_class', '=', $cabin);
+            })
+            ->where('flights.origin_airport_id', $originAirport->id)
+            ->where('flights.destination_airport_id', $destAirport->id)
+            ->whereBetween('flights.departure_at', [$utcStart, $utcEnd])
+            ->select('flights.id', 'flights.departure_at', 'flight_fares.price')
+            ->get();
+
+        $faresByDate = [];
+        foreach ($flights as $f) {
+            $localDate = Carbon::parse($f->departure_at)->setTimezone($originTz)->format('Y-m-d');
+            if (!isset($faresByDate[$localDate])) {
+                $faresByDate[$localDate] = [];
+            }
+            $faresByDate[$localDate][] = (int) $f->price;
+        }
+
+        $daysInMonth = $startOfMonth->daysInMonth;
+        $calendarData = [];
+
+        for ($d = 1; $d <= $daysInMonth; $d++) {
+            $currentDate = $startOfMonth->copy()->day($d);
+            $dateKey = $currentDate->format('Y-m-d');
+            $dayPrices = $faresByDate[$dateKey] ?? [];
+            $lowestPrice = !empty($dayPrices) ? min($dayPrices) : null;
+
+            $calendarData[] = [
+                'date' => $dateKey,
+                'day' => $d,
+                'day_name' => $currentDate->locale('id')->isoFormat('dddd'),
+                'formatted' => $currentDate->locale('id')->isoFormat('D MMM'),
+                'lowest_price' => $lowestPrice,
+                'min_price' => $lowestPrice,
+                'has_flights' => !empty($dayPrices),
+                'flight_count' => count($dayPrices),
+            ];
+        }
+
+        return response()->json([
+            'from' => $originAirport->iata_code,
+            'to' => $destAirport->iata_code,
+            'origin' => $originAirport,
+            'destination' => $destAirport,
+            'month' => $monthStr,
+            'cabin' => $cabin,
+            'fares' => $calendarData,
+            'days' => $calendarData,
+        ]);
+    }
+
     public function seats(Request $request, $id)
     {
         $cabin = $request->get('cabin', 'economy');
@@ -237,6 +367,14 @@ class FlightController extends Controller
         return response()->json([
             'flight' => $flight,
             'cabin' => $cabin,
+            'aircraft_type' => $flight->aircraft_type ?? 'Boeing 737-800',
+            'is_wide_body' => (bool) ($flight->is_wide_body ?? false),
+            'seat_fees' => [
+                'standard' => (int) ($fare->seat_fee_standard ?? 0),
+                'premium' => (int) ($fare->seat_fee_premium ?? 35000),
+            ],
+            'exit_rows' => [12, 14],
+            'premium_rows' => [1, 12, 14],
             'rows' => $rows,
             'cols' => $cols,
             'pattern' => $pattern,

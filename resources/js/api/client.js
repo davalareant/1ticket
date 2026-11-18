@@ -47,13 +47,17 @@ export const api = {
     },
     getFlightSeats: (id, cabin = 'economy') => apiRequest(`/flights/${id}/seats?cabin=${cabin}`),
     getSeatMap: (id, cabin = 'economy') => apiRequest(`/flights/${id}/seats?cabin=${cabin}`),
+    getFareCalendar: (from, to, month) => apiRequest(`/fares/calendar?from=${from}&to=${to}&month=${month}`),
 
     // Bookings
     createBooking: (payload) => apiRequest('/bookings', { method: 'POST', body: payload }),
     getBookings: () => apiRequest('/bookings'),
+    getMyBookings: () => apiRequest('/bookings'),
     getBooking: (code) => apiRequest(`/bookings/${code}`),
     cancelBooking: (code) => apiRequest(`/bookings/${code}/cancel`, { method: 'POST' }),
     checkInBooking: (code, flightType = 'outbound') => apiRequest(`/bookings/${code}/check-in`, { method: 'POST', body: { flight_type: flightType } }),
+    checkIn: (code, flightType = 'outbound') => apiRequest(`/bookings/${code}/check-in`, { method: 'POST', body: { flight_type: flightType } }),
+    getPriceBreakdown: (code) => apiRequest(`/bookings/${code}/price-breakdown`),
 
     // Vouchers
     getActiveVouchers: () => apiRequest('/vouchers/active'),
@@ -72,4 +76,38 @@ export const api = {
         method: 'POST',
         body: { action },
     }),
+    verifyPayment: (code) => apiRequest(`/bookings/${code}/verify-payment`, { method: 'POST' }),
+
+    // Admin API
+    adminGetStats: () => apiRequest('/admin/stats'),
+    adminGetFlights: (params = {}) => {
+        const query = new URLSearchParams(params).toString();
+        return apiRequest(`/admin/flights?${query}`);
+    },
+    adminCreateFlight: (data) => apiRequest('/admin/flights', { method: 'POST', body: data }),
+    adminGetFlight: (id) => apiRequest(`/admin/flights/${id}`),
+    adminUpdateFlight: (id, data) => apiRequest(`/admin/flights/${id}`, { method: 'PUT', body: data }),
+    adminDeleteFlight: (id) => apiRequest(`/admin/flights/${id}`, { method: 'DELETE' }),
+
+    adminGetBookings: (params = {}) => {
+        const query = new URLSearchParams(params).toString();
+        return apiRequest(`/admin/bookings?${query}`);
+    },
+    adminGetBooking: (code) => apiRequest(`/admin/bookings/${code}`),
+    adminVerifyBookingManual: (code) => apiRequest(`/admin/bookings/${code}/verify-manual`, { method: 'POST' }),
+
+    adminGetAirports: () => apiRequest('/admin/airports'),
+    adminCreateAirport: (data) => apiRequest('/admin/airports', { method: 'POST', body: data }),
+    adminUpdateAirport: (id, data) => apiRequest(`/admin/airports/${id}`, { method: 'PUT', body: data }),
+    adminDeleteAirport: (id) => apiRequest(`/admin/airports/${id}`, { method: 'DELETE' }),
+
+    adminGetAirlines: () => apiRequest('/admin/airlines'),
+    adminCreateAirline: (data) => apiRequest('/admin/airlines', { method: 'POST', body: data }),
+    adminUpdateAirline: (id, data) => apiRequest(`/admin/airlines/${id}`, { method: 'PUT', body: data }),
+    adminDeleteAirline: (id) => apiRequest(`/admin/airlines/${id}`, { method: 'DELETE' }),
+
+    adminGetVouchers: () => apiRequest('/admin/vouchers'),
+    adminCreateVoucher: (data) => apiRequest('/admin/vouchers', { method: 'POST', body: data }),
+    adminUpdateVoucher: (id, data) => apiRequest(`/admin/vouchers/${id}`, { method: 'PUT', body: data }),
+    adminDeleteVoucher: (id) => apiRequest(`/admin/vouchers/${id}`, { method: 'DELETE' }),
 };

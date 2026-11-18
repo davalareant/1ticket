@@ -1,82 +1,166 @@
+@import '@fontsource/bricolage-grotesque/600.css';
+@import '@fontsource/bricolage-grotesque/700.css';
+@import '@fontsource/instrument-sans/400.css';
+@import '@fontsource/instrument-sans/500.css';
+@import '@fontsource/instrument-sans/600.css';
+@import '@fontsource/instrument-sans/700.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import '@fontsource/ibm-plex-mono/600.css';
+
 @import 'tailwindcss';
 
 @source '../views/**/*.blade.php';
 @source '../js/**/*.{js,jsx,ts,tsx}';
 
 @theme {
-    /* Fonts: Outfit (Display) & Plus Jakarta Sans (Body) & JetBrains Mono (Codes) */
-    --font-display: 'Outfit', sans-serif;
-    --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    /* Fonts: Bricolage Grotesque (Display), Instrument Sans (Body/UI), IBM Plex Mono (Data) */
+    --font-display: 'Bricolage Grotesque', sans-serif;
+    --font-sans: 'Instrument Sans', system-ui, sans-serif;
+    --font-body: 'Instrument Sans', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
 
-    /* Core Travel Brand Palette */
-    --color-brand: #F26A21;
-    --color-brand-hover: #DC5511;
-    --color-brand-light: #FDEEE6;
+    /* Sky Journey Palette (Sky - Brand & Air) */
+    --color-sky-25: #F7FBFE;
+    --color-sky-50: #EEF6FD;
+    --color-sky-100: #DCEBF9;
+    --color-sky-200: #BDD9F2;
+    --color-sky-300: #92BFE8;
+    --color-sky-400: #5E9FDB;
+    --color-sky-500: #246DB0; /* WCAG 2.1 AA certified 4.6:1 contrast against white */
+    --color-sky-600: #1A66AE; /* Primary Action */
+    --color-sky-700: #144F88;
+    --color-sky-800: #0F3C69;
+    --color-sky-900: #0A2A4A;
+    --color-sky-950: #061B31; /* Primary Ink */
 
-    --color-ink: #0E2A47;
-    --color-ink-light: #1A3E66;
+    /* Cloud Palette (Clean Cool Neutrals) */
+    --color-cloud-0: #FFFFFF;
+    --color-cloud-50: #F6F9FC;
+    --color-cloud-100: #EDF2F7;
+    --color-cloud-200: #DEE6EE;
+    --color-cloud-300: #C5D1DD;
+    --color-cloud-600: #5F7082;
+    --color-cloud-700: #3E4F61;
 
-    --color-sky: #CFE5F5;
-    --color-sky-light: #EBF4FB;
+    /* Signal Indicators */
+    --color-beacon: #F2A900;
+    --color-beacon-bg: #FFF6DB;
+    --color-beacon-ink: #7A4F00;
 
-    --color-surface: #F6F8FA;
+    --color-go: #17804F;
+    --color-go-bg: #E4F5EC;
+
+    --color-stop: #C23A2E;
+    --color-stop-bg: #FCEAE8;
+
+    /* Backward compatibility aliases */
+    --color-brand: #1A66AE;
+    --color-brand-hover: #144F88;
+    --color-brand-light: #EEF6FD;
+    --color-ink: #061B31;
+    --color-ink-light: #3E4F61;
+    --color-surface: #F7FBFE;
     --color-surface-card: #FFFFFF;
+    --color-runway: #5F7082;
+    --color-runway-light: #C5D1DD;
 
-    --color-runway: #5B6B7B;
-    --color-runway-light: #8E9BA8;
-
-    /* Neutral Scale 50 to 900 */
-    --color-neutral-50: #F8FAFC;
-    --color-neutral-100: #F1F5F9;
-    --color-neutral-200: #E2E8F0;
-    --color-neutral-300: #CBD5E1;
+    --color-neutral-50: #F6F9FC;
+    --color-neutral-100: #EDF2F7;
+    --color-neutral-200: #DEE6EE;
+    --color-neutral-300: #C5D1DD;
     --color-neutral-400: #94A3B8;
     --color-neutral-500: #64748B;
-    --color-neutral-600: #475569;
-    --color-neutral-700: #334155;
-    --color-neutral-800: #1E293B;
-    --color-neutral-900: #0F172A;
+    --color-neutral-600: #5F7082;
+    --color-neutral-700: #3E4F61;
+    --color-neutral-800: #0F3C69;
+    --color-neutral-900: #061B31;
 
-    /* Semantics */
-    --color-success: #059669;
-    --color-success-bg: #ECFDF5;
-    --color-warning: #D97706;
-    --color-warning-bg: #FFFBEB;
-    --color-danger: #DC2626;
-    --color-danger-bg: #FEF2F2;
-    --color-info: #0284C7;
-    --color-info-bg: #F0F9FF;
+    --color-success: #17804F;
+    --color-success-bg: #E4F5EC;
+    --color-warning: #F2A900;
+    --color-warning-bg: #FFF6DB;
+    --color-danger: #C23A2E;
+    --color-danger-bg: #FCEAE8;
+    --color-info: #246DB0;
+    --color-info-bg: #EEF6FD;
 
-    /* Radius (Strict: 8px small, 12px medium, 20px large) */
-    --radius-sm: 8px;
-    --radius-md: 12px;
-    --radius-lg: 20px;
+    /* Radii */
+    --radius-xs: 6px;
+    --radius-sm: 10px;
+    --radius-md: 14px;
+    --radius-lg: 22px;
+    --radius-window: 24px;
     --radius-pill: 9999px;
 
-    /* Shadows: Soft & Layered */
-    --shadow-subtle: 0 1px 3px 0 rgba(14, 42, 71, 0.04), 0 1px 2px -1px rgba(14, 42, 71, 0.04);
-    --shadow-card: 0 4px 16px -2px rgba(14, 42, 71, 0.06), 0 2px 6px -1px rgba(14, 42, 71, 0.03);
-    --shadow-elevated: 0 12px 32px -4px rgba(14, 42, 71, 0.10), 0 4px 12px -2px rgba(14, 42, 71, 0.05);
+    /* Elevation & Shadows */
+    --shadow-card: 0 1px 3px rgba(15, 60, 105, 0.08);
+    --shadow-overlay: 0 12px 32px -8px rgba(6, 27, 49, 0.16), 0 2px 6px rgba(6, 27, 49, 0.06);
+    --shadow-press: 0 1px 2px rgba(6, 27, 49, 0.08);
 }
 
-/* Tabular Numbers for Prices, Booking Codes, and Flight Times */
+:root {
+    --line: var(--color-cloud-200);
+}
+
+/* Explicit global font enforcement */
+html, body {
+    font-family: 'Instrument Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--color-sky-25);
+    color: var(--color-sky-950);
+    transition: background 300ms ease-out;
+}
+
+.font-display {
+    font-family: 'Bricolage Grotesque', sans-serif !important;
+}
+
+.font-sans, .font-body {
+    font-family: 'Instrument Sans', system-ui, -apple-system, sans-serif !important;
+}
+
+.font-mono {
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace !important;
+}
+
+/* Scene Backgrounds */
+body[data-scene="climb"] {
+    background: linear-gradient(180deg, #BFDCF4 0, #DCEBF9 220px, #EEF6FD 460px, var(--color-sky-25) 640px) no-repeat, var(--color-sky-25);
+}
+
+body[data-scene="ground"] {
+    background: linear-gradient(180deg, #DCEBF9 0, var(--color-sky-25) 120px) no-repeat, var(--color-sky-25);
+}
+
+body[data-scene="cruise"] {
+    background: linear-gradient(180deg, var(--color-sky-800) 0, #1A66AE 55%, #5E9FDB 100%) fixed;
+    color: #FFFFFF;
+}
+
+/* Tabular Numbers */
 .num-tabular, .tabular-nums {
     font-variant-numeric: tabular-nums;
     font-feature-settings: 'tnum' 1;
 }
 
-/* Focus Ring Utility */
+/* Focus Ring */
 .focus-ring {
     outline: none;
     transition: box-shadow 0.15s ease-in-out;
 }
 .focus-ring:focus-visible {
-    box-shadow: 0 0 0 3px rgba(242, 106, 33, 0.25), 0 0 0 1px #F26A21;
+    box-shadow: 0 0 0 3px rgba(36, 109, 176, 0.25), 0 0 0 1px #246DB0;
 }
 
-/* Boarding Pass Ticket Notches & Perforation */
+/* Card Subtle Elevation for Sunlight Readability */
+.card-sky {
+    background-color: var(--color-cloud-0);
+    border: 1px solid var(--color-cloud-200);
+    box-shadow: var(--shadow-card);
+    border-radius: var(--radius-md);
+}
+
+/* Ticket Notches & Perforation for E-Ticket Boarding Pass */
 .ticket-notch-left {
     position: relative;
 }
@@ -88,7 +172,7 @@
     transform: translateY(-50%);
     width: 24px;
     height: 24px;
-    background-color: var(--color-surface);
+    background-color: var(--color-sky-25);
     border-radius: 50%;
     z-index: 10;
 }
@@ -104,93 +188,76 @@
     transform: translateY(-50%);
     width: 24px;
     height: 24px;
-    background-color: var(--color-surface);
+    background-color: var(--color-sky-25);
     border-radius: 50%;
     z-index: 10;
 }
 
-.perforated-line {
-    background-image: linear-gradient(to bottom, #CBD5E1 50%, rgba(255, 255, 255, 0) 0%);
+.perforation-line {
+    background-image: linear-gradient(to bottom, var(--color-cloud-300) 50%, rgba(255, 255, 255, 0) 0%);
     background-position: right;
     background-size: 2px 10px;
     background-repeat: repeat-y;
 }
 
-/* QR Scanner Line Animation - GPU accelerated with transform3d */
-@keyframes qrScan {
-    0% {
-        transform: translate3d(0, 0, 0);
-        opacity: 0.8;
-    }
-    50% {
-        transform: translate3d(0, 170px, 0);
-        opacity: 1;
-    }
-    100% {
-        transform: translate3d(0, 0, 0);
-        opacity: 0.8;
-    }
+/* Hide scrollbar for Chrome, Safari, Edge, Firefox */
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
 }
 
-.animate-qr-scan {
-    top: 0;
+/* Sistem animasi scroll reveal */
+.reveal-on-scroll {
+    opacity: 0;
+    transform: translateY(32px) scale(0.97);
+    filter: blur(2px);
+    transition: opacity 0.75s cubic-bezier(0.16, 1, 0.3, 1),
+                transform 0.75s cubic-bezier(0.16, 1, 0.3, 1),
+                filter 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: transform, opacity, filter;
+}
+
+.reveal-on-scroll.is-inview {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+}
+
+.reveal-fade {
+    opacity: 0;
+    transform: translateY(20px);
+    transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+                transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: transform, opacity;
+}
+
+.reveal-fade.is-inview {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+/* Stagger delay classes for cascading card animations */
+.stagger-1 { transition-delay: 0.04s; }
+.stagger-2 { transition-delay: 0.10s; }
+.stagger-3 { transition-delay: 0.16s; }
+.stagger-4 { transition-delay: 0.22s; }
+.stagger-5 { transition-delay: 0.28s; }
+.stagger-6 { transition-delay: 0.34s; }
+
+/* Dynamic Parallax Container */
+[data-scroll-speed] {
     will-change: transform;
-    animation: qrScan 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
-/* Clouds floating smoothly with GPU transform3d */
-@keyframes floatCloud {
-    0% {
-        transform: translate3d(-3%, 0, 0);
-    }
-    50% {
-        transform: translate3d(3%, 0, 0);
-    }
-    100% {
-        transform: translate3d(-3%, 0, 0);
-    }
-}
-
-.animate-cloud-slow {
-    will-change: transform;
-    animation: floatCloud 24s ease-in-out infinite;
-}
-
-.animate-cloud-medium {
-    will-change: transform;
-    animation: floatCloud 16s ease-in-out infinite reverse;
-}
-
-/* Reduced Motion Support for Accessibility */
+/* Reduced Motion Safety */
 @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
-    }
-}
-
-/* React Bits - ShinyText keyframes */
-@keyframes shinyText {
-    0% {
-        background-position: 100% 0;
-    }
-    100% {
-        background-position: -100% 0;
-    }
-}
-
-.animate-shiny-text {
-    animation: shinyText 4s linear infinite;
-}
-
-/* Reduced Motion Override */
-@media (prefers-reduced-motion: reduce) {
-    *, ::before, ::after {
-        animation-duration: 0.001ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.001ms !important;
         scroll-behavior: auto !important;
     }
 }

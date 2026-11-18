@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 
 export default function Button({
@@ -15,20 +14,20 @@ export default function Button({
     title,
     ...props
 }) {
-    const baseStyles = 'inline-flex items-center justify-center font-bold tracking-tight transition-all duration-200 select-none cursor-pointer focus-ring disabled:opacity-50 disabled:cursor-not-allowed';
+    const baseStyles = 'inline-flex items-center justify-center font-bold tracking-tight transition-all duration-150 select-none cursor-pointer focus-ring disabled:opacity-50 disabled:cursor-not-allowed';
 
     const variants = {
-        primary: 'bg-[#F26A21] hover:bg-[#DC5511] text-white shadow-sm hover:shadow-md active:scale-[0.98]',
-        secondary: 'bg-[#0E2A47] hover:bg-[#1A3E66] text-white shadow-sm hover:shadow-md active:scale-[0.98]',
-        outline: 'bg-white hover:bg-[#F1F5F9] text-[#0E2A47] border border-[#CBD5E1] shadow-2xs hover:shadow-xs active:scale-[0.98]',
-        ghost: 'bg-transparent hover:bg-[#F1F5F9] text-[#0E2A47] active:scale-[0.98]',
-        danger: 'bg-[#DC2626] hover:bg-[#B91C1C] text-white shadow-sm hover:shadow-md active:scale-[0.98]',
+        primary: 'bg-sky-600 hover:bg-sky-700 text-white shadow-card active:scale-[0.98]',
+        secondary: 'bg-sky-950 hover:bg-sky-900 text-white shadow-card active:scale-[0.98]',
+        outline: 'bg-cloud-0 hover:bg-sky-25 text-sky-950 border border-cloud-300 shadow-2xs hover:shadow-xs active:scale-[0.98]',
+        ghost: 'bg-transparent hover:bg-cloud-100 text-sky-950 active:scale-[0.98]',
+        danger: 'bg-stop hover:bg-stop/90 text-white shadow-card active:scale-[0.98]',
     };
 
     const sizes = {
-        sm: 'h-9 px-3.5 text-xs rounded-[8px] gap-1.5',
-        md: 'h-11 px-5 text-sm rounded-[12px] gap-2',
-        lg: 'h-13 px-7 text-base rounded-[16px] gap-2.5',
+        sm: 'h-9 px-3.5 text-xs rounded-lg gap-1.5',
+        md: 'h-11 px-5 text-xs sm:text-sm rounded-xl gap-2',
+        lg: 'h-12 px-6 text-sm sm:text-base rounded-xl gap-2.5',
     };
 
     return (

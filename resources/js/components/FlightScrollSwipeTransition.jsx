@@ -78,16 +78,16 @@ export default function FlightScrollSwipeTransition({
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: false, amount: 0.5 }}
                     transition={{ duration: 0.6 }}
-                    className="inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-white/80 backdrop-blur-md border border-[#CBD5E1]/80 shadow-xs"
+                    className="inline-flex items-center gap-3 px-4 py-1.5 rounded-full bg-white border border-[#CBD5E1] shadow-xs"
                 >
                     <span className="font-mono text-[11px] font-bold text-[#0E2A47] tracking-wider uppercase">
                         {flightNumber}
                     </span>
-                    <span className="text-[#CBD5E1]">•</span>
+                    <span className="text-[#CBD5E1]">/</span>
                     <span className="text-xs font-semibold text-[#5B6B7B]">
                         {title}
                     </span>
-                    <span className="text-[#CBD5E1] hidden sm:inline">•</span>
+                    <span className="text-[#CBD5E1] hidden sm:inline">/</span>
                     <span className="font-mono text-[11px] text-[#0284C7] font-semibold hidden sm:inline">
                         Alt. {altitude}
                     </span>

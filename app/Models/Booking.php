@@ -18,6 +18,7 @@ class Booking extends Model
         'unit_price',
         'admin_fee',
         'total_amount',
+        'fare_breakdown',
         'contact_name',
         'contact_email',
         'contact_phone',
@@ -43,8 +44,18 @@ class Booking extends Model
         'check_in_at' => 'datetime',
         'return_check_in_at' => 'datetime',
         'addons_data' => 'array',
+        'fare_breakdown' => 'array',
         'boarding_pass_issued' => 'boolean',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (Booking $booking) {
+            if (empty($booking->expires_at)) {
+                $booking->expires_at = now()->addMinutes(15);
+            }
+        });
+    }
 
     public function user()
     {
@@ -78,13 +89,30 @@ class Booking extends Model
 
     public function checkAndExpire(): bool
     {
-        if ($this->status === 'pending_payment' && $this->expires_at && $this->expires_at->isPast()) {
+        if ($this->status !== 'pending_payment' && $this->status !== 'grace_period') {
+            return false;
+        }
+
+        if (!$this->expires_at) {
+            return false;
+        }
+
+        $now = now();
+        $graceEnd = $this->expires_at->copy()->addMinutes(3);
+
+        if ($now->greaterThanOrEqualTo($graceEnd)) {
             $this->status = 'expired';
             $this->save();
 
             // Also expire pending payments
             $this->payments()->where('status', 'pending')->update(['status' => 'expired']);
             return true;
+        }
+
+        if ($this->status === 'pending_payment' && $now->greaterThanOrEqualTo($this->expires_at)) {
+            $this->status = 'grace_period';
+            $this->save();
+            return false;
         }
 
         return false;

@@ -14,6 +14,15 @@ class FlightFare extends Model
         'cabin_class',
         'price',
         'seats_total',
+        'seat_fee_standard',
+        'seat_fee_premium',
+    ];
+
+    protected $casts = [
+        'price' => 'integer',
+        'seats_total' => 'integer',
+        'seat_fee_standard' => 'integer',
+        'seat_fee_premium' => 'integer',
     ];
 
     public function flight()
