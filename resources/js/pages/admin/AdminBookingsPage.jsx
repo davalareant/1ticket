@@ -248,7 +248,7 @@ export default function AdminBookingsPage() {
                                         {selectedBooking.flight?.airline?.name} ({selectedBooking.flight?.flight_number}) · Kelas {selectedBooking.cabin_class}
                                     </p>
                                     <p className="text-cloud-600 mt-0.5 font-mono">
-                                        {selectedBooking.flight?.origin?.city} ({selectedBooking.flight?.origin?.iata_code}) → {selectedBooking.flight?.destination?.city} ({selectedBooking.flight?.destination?.iata_code})
+                                        {(selectedBooking.flight?.originAirport || selectedBooking.flight?.origin)?.city} ({(selectedBooking.flight?.originAirport || selectedBooking.flight?.origin)?.iata_code}) → {(selectedBooking.flight?.destinationAirport || selectedBooking.flight?.destination)?.city} ({(selectedBooking.flight?.destinationAirport || selectedBooking.flight?.destination)?.iata_code})
                                     </p>
                                 </div>
 
@@ -271,9 +271,66 @@ export default function AdminBookingsPage() {
                                     </div>
                                 </div>
 
-                                <div className="pt-3 border-t border-cloud-200 flex justify-between items-center text-sm">
-                                    <span className="font-semibold text-cloud-700">Total Transaksi:</span>
-                                    <span className="font-mono font-bold text-base text-sky-950">{formatRupiah(selectedBooking.total_amount)}</span>
+                                <div className="pt-3 border-t border-cloud-200 space-y-2">
+                                    <span className="font-bold text-sky-950 block">Rincian Biaya:</span>
+                                    <div className="bg-cloud-50 rounded-lg border border-cloud-200 p-3 space-y-1.5 text-xs">
+                                        <div className="flex justify-between text-cloud-700">
+                                            <span>
+                                                Tiket Pergi ({selectedBooking.passenger_count || selectedBooking.passengers?.length || 1}x @ {formatRupiah(selectedBooking.unit_price || 0)})
+                                            </span>
+                                            <span className="font-mono font-medium text-sky-950">
+                                                {formatRupiah((selectedBooking.unit_price || 0) * (selectedBooking.passenger_count || selectedBooking.passengers?.length || 1))}
+                                            </span>
+                                        </div>
+
+                                        {Number(selectedBooking.return_unit_price) > 0 && (
+                                            <div className="flex justify-between text-cloud-700">
+                                                <span>
+                                                    Tiket Pulang ({selectedBooking.passenger_count || selectedBooking.passengers?.length || 1}x @ {formatRupiah(selectedBooking.return_unit_price)})
+                                                </span>
+                                                <span className="font-mono font-medium text-sky-950">
+                                                    {formatRupiah(selectedBooking.return_unit_price * (selectedBooking.passenger_count || selectedBooking.passengers?.length || 1))}
+                                                </span>
+                                            </div>
+                                        )}
+
+                                        {Number(selectedBooking.addons_total) > 0 && (
+                                            <div className="flex justify-between text-cloud-700">
+                                                <span>
+                                                    Add-ons{selectedBooking.addons_data?.baggage ? ` (Bagasi ${selectedBooking.addons_data.baggage}kg)` : ''}
+                                                    {selectedBooking.addons_data?.insurance ? ' + Asuransi' : ''}
+                                                </span>
+                                                <span className="font-mono font-medium text-sky-950">
+                                                    {formatRupiah(selectedBooking.addons_total)}
+                                                </span>
+                                            </div>
+                                        )}
+
+                                        {Number(selectedBooking.admin_fee) > 0 && (
+                                            <div className="flex justify-between text-cloud-700">
+                                                <span>Biaya Layanan / Admin</span>
+                                                <span className="font-mono font-medium text-sky-950">
+                                                    {formatRupiah(selectedBooking.admin_fee)}
+                                                </span>
+                                            </div>
+                                        )}
+
+                                        {Number(selectedBooking.discount_amount) > 0 && (
+                                            <div className="flex justify-between text-emerald-700">
+                                                <span>
+                                                    Diskon Voucher {selectedBooking.voucher_code ? `(${selectedBooking.voucher_code})` : ''}
+                                                </span>
+                                                <span className="font-mono font-medium">
+                                                    -{formatRupiah(selectedBooking.discount_amount)}
+                                                </span>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="pt-2 flex justify-between items-center text-sm">
+                                        <span className="font-semibold text-cloud-700">Total Transaksi:</span>
+                                        <span className="font-mono font-bold text-base text-sky-950">{formatRupiah(selectedBooking.total_amount)}</span>
+                                    </div>
                                 </div>
                             </div>
                         </div>

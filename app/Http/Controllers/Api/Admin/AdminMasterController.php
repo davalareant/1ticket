@@ -241,6 +241,8 @@ class AdminMasterController extends Controller
         $activeFlights = Flight::whereBetween('departure_at', [$todayStart, $todayEnd])->count();
         $totalFlights = Flight::count();
         $totalBookings = Booking::count();
+        $bookingsToday = Booking::whereBetween('created_at', [$todayStart, $todayEnd])->count();
+        $totalRevenue = (int) Booking::where('status', 'paid')->sum('total_amount');
         $pendingBookings = Booking::where('status', 'pending_payment')->where('expires_at', '>', $now)->count();
         $paidBookings = Booking::where('status', 'paid')->count();
         $todayRevenue = (int) Booking::where('status', 'paid')
@@ -255,6 +257,8 @@ class AdminMasterController extends Controller
                 'pending_bookings' => $pendingBookings,
                 'paid_bookings' => $paidBookings,
                 'today_revenue' => $todayRevenue,
+                'total_revenue' => $totalRevenue,
+                'bookings_today' => $bookingsToday,
             ],
         ]);
     }

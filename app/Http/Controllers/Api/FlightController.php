@@ -69,18 +69,27 @@ class FlightController extends Controller
         // Subquery for taken seats with 3-minute grace period buffer
         $cutoffUtc = Carbon::now('UTC')->subMinutes(3)->toDateTimeString();
 
-        $takenSeatsSub = DB::table('booking_passengers')
+        $reservedPassengers = DB::table('booking_passengers')
             ->join('bookings', 'bookings.id', '=', 'booking_passengers.booking_id')
-            ->select('bookings.flight_id', DB::raw('COUNT(*) as taken_count'))
-            ->where('bookings.cabin_class', $cabin)
             ->where(function ($query) use ($cutoffUtc) {
                 $query->where('bookings.status', 'paid')
                       ->orWhere(function ($q) use ($cutoffUtc) {
                           $q->whereIn('bookings.status', ['pending_payment', 'grace_period'])
                             ->where('bookings.expires_at', '>', $cutoffUtc);
                       });
-            })
-            ->groupBy('bookings.flight_id');
+            });
+
+        $outboundPassengers = (clone $reservedPassengers)
+            ->select('bookings.flight_id')
+            ->where('bookings.cabin_class', $cabin);
+        $returnPassengers = (clone $reservedPassengers)
+            ->select('bookings.return_flight_id as flight_id')
+            ->whereNotNull('bookings.return_flight_id')
+            ->where('bookings.return_cabin_class', $cabin);
+        $takenSeatsSub = DB::query()
+            ->fromSub($outboundPassengers->unionAll($returnPassengers), 'reserved_passengers')
+            ->select('flight_id', DB::raw('COUNT(*) as taken_count'))
+            ->groupBy('flight_id');
 
         $query = Flight::query()
             ->with(['airline', 'originAirport', 'destinationAirport', 'transitAirport'])
@@ -126,7 +135,7 @@ class FlightController extends Controller
         // Format flight output with timezone information
         $destTz = $destAirport->timezone ?: 'Asia/Makassar';
 
-        $flights = $rawFlights->map(function ($f) use ($originTz, $destTz) {
+        $flights = $rawFlights->map(function ($f) use ($originTz, $destTz, $cabin) {
             $depCarbon = Carbon::parse($f->departure_at)->setTimezone($originTz);
             $arrCarbon = Carbon::parse($f->arrival_at)->setTimezone($destTz);
 
@@ -145,6 +154,7 @@ class FlightController extends Controller
             return [
                 'id' => $f->id,
                 'flight_number' => $f->flight_number,
+                'cabin' => $cabin,
                 'airline' => [
                     'id' => $f->airline->id,
                     'code' => $f->airline->code,
@@ -380,7 +390,7 @@ class FlightController extends Controller
             'pattern' => $pattern,
             'taken_seats' => $takenSeats,
             'seats_total' => $fare->seats_total,
-            'seats_left' => max(0, $fare->seats_total - count($takenSeats)),
+            'seats_left' => max(0, $fare->seats_total - $flight->getSeatsTakenCount($cabin)),
             'price' => $fare->price,
         ]);
     }

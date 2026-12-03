@@ -12,7 +12,7 @@ export default function AdminDashboardPage() {
 
     useEffect(() => {
         api.adminGetStats()
-            .then((data) => setStats(data))
+            .then((data) => setStats(data.stats))
             .catch((err) => setError(err.message || 'Gagal memuat ringkasan statistik.'))
             .finally(() => setLoading(false));
     }, []);
@@ -90,7 +90,7 @@ export default function AdminDashboardPage() {
                                 <div className="font-mono text-2xl font-bold text-sky-950">
                                     {stats?.bookings_today || 0}
                                 </div>
-                                <span className="text-[11px] text-cloud-600 mt-1 block">Dibuat dalam 24 jam terakhir</span>
+                                <span className="text-[11px] text-cloud-600 mt-1 block">Dibuat hari ini</span>
                             </div>
                         </div>
 
@@ -142,4 +142,3 @@ export default function AdminDashboardPage() {
         </AdminLayout>
     );
 }
-

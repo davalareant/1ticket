@@ -111,6 +111,8 @@ class AdminMasterTest extends TestCase
                     'pending_bookings',
                     'paid_bookings',
                     'today_revenue',
+                    'total_revenue',
+                    'bookings_today',
                 ],
             ]);
 
@@ -119,6 +121,53 @@ class AdminMasterTest extends TestCase
         $this->assertEquals(1, $stats['total_bookings']);
         $this->assertEquals(1, $stats['paid_bookings']);
         $this->assertEquals(1240000, $stats['today_revenue']);
+        $this->assertEquals(1240000, $stats['total_revenue']);
+        $this->assertEquals(1, $stats['bookings_today']);
+    }
+
+    public function test_dashboard_separates_all_time_revenue_from_todays_bookings(): void
+    {
+        $this->actingAs($this->adminUser, 'sanctum');
+        $this->travelTo(now()->startOfDay()->addHours(12));
+
+        $flight = Flight::create([
+            'airline_id' => $this->airline->id,
+            'flight_number' => 'GA-STATS',
+            'origin_airport_id' => $this->originAirport->id,
+            'destination_airport_id' => $this->destAirport->id,
+            'departure_at' => now()->addDays(2),
+            'arrival_at' => now()->addDays(2)->addHours(2),
+            'status' => 'scheduled',
+        ]);
+
+        foreach ([
+            ['OLDPAID', 'paid', 2000000, now()->subDay(), now()->subDay()],
+            ['NEWPAID', 'paid', 1000000, now(), now()],
+            ['PENDING', 'pending_payment', 500000, now(), null],
+            ['CANCEL', 'cancelled', 700000, now(), null],
+        ] as [$code, $status, $amount, $createdAt, $paidAt]) {
+            $booking = Booking::create([
+                'booking_code' => $code,
+                'user_id' => $this->customerUser->id,
+                'flight_id' => $flight->id,
+                'cabin_class' => 'economy',
+                'passenger_count' => 1,
+                'unit_price' => $amount,
+                'total_amount' => $amount,
+                'contact_name' => 'Stats Customer',
+                'contact_email' => 'stats@example.com',
+                'contact_phone' => '081234567890',
+                'status' => $status,
+                'paid_at' => $paidAt,
+            ]);
+            $booking->forceFill(['created_at' => $createdAt])->save();
+        }
+
+        $this->getJson('/api/admin/stats')->assertOk()
+            ->assertJsonPath('stats.total_bookings', 4)
+            ->assertJsonPath('stats.total_revenue', 3000000)
+            ->assertJsonPath('stats.today_revenue', 1000000)
+            ->assertJsonPath('stats.bookings_today', 3);
     }
 
     public function test_admin_can_crud_airports(): void

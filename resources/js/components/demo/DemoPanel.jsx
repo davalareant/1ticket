@@ -8,22 +8,26 @@ export default function DemoPanel() {
     const { user, login, logout } = useAuth();
     const navigate = useNavigate();
     const [loading, setLoading] = useState(false);
-    const [msg, setMsg] = useState('');
+    const [feedback, setFeedback] = useState(null);
 
     const handleLoginAs = async (email, role) => {
         setLoading(true);
-        setMsg('');
+        setFeedback(null);
         try {
-            await login({ email, password: 'password' });
-            setMsg(`Berhasil login sebagai ${role}!`);
+            await login(email, 'password');
+            setFeedback({ type: 'success', message: `Berhasil login sebagai ${role}!` });
             setTimeout(() => {
-                setMsg('');
+                setFeedback(null);
                 if (role === 'Admin') {
                     navigate('/admin');
                 }
             }, 600);
         } catch (err) {
-            setMsg(err.message || 'Gagal login demo.');
+            const details = Object.values(err.errors || {}).flat().filter(Boolean);
+            setFeedback({
+                type: 'error',
+                message: details.join(' ') || err.message || 'Gagal login demo.',
+            });
         } finally {
             setLoading(false);
         }
@@ -58,9 +62,14 @@ export default function DemoPanel() {
                         </div>
                     )}
 
-                    {msg && (
-                        <div className="mb-2 p-2 bg-go-bg border border-go/30 text-go text-[11px] font-semibold rounded">
-                            {msg}
+                    {feedback && (
+                        <div
+                            role={feedback.type === 'error' ? 'alert' : 'status'}
+                            className={`mb-2 p-2 border text-[11px] font-semibold rounded ${feedback.type === 'error'
+                                ? 'bg-stop-bg border-stop/30 text-stop'
+                                : 'bg-go-bg border-go/30 text-go'}`}
+                        >
+                            {feedback.message}
                         </div>
                     )}
 
@@ -127,4 +136,3 @@ export default function DemoPanel() {
         </div>
     );
 }
-

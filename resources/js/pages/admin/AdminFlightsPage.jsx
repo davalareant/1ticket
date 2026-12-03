@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../../api/client';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { Plane, Plus, Trash2, Edit2, Search, X, AlertCircle, CheckCircle2 } from 'lucide-react';
@@ -15,6 +15,24 @@ export default function AdminFlightsPage() {
     const [modalOpen, setModalOpen] = useState(false);
     const [editingFlight, setEditingFlight] = useState(null);
     const [submitting, setSubmitting] = useState(false);
+    const [formErrors, setFormErrors] = useState([]);
+    const formErrorRef = useRef(null);
+
+    useEffect(() => {
+        if (formErrors.length > 0) {
+            formErrorRef.current?.focus();
+            formErrorRef.current?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [formErrors]);
+
+    useEffect(() => {
+        if (!modalOpen) return;
+        const handleKeyDown = (event) => {
+            if (event.key === 'Escape' && !submitting) setModalOpen(false);
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [modalOpen, submitting]);
 
     // Form state
     const [formData, setFormData] = useState({
@@ -57,6 +75,7 @@ export default function AdminFlightsPage() {
 
     const openAddModal = () => {
         setEditingFlight(null);
+        setFormErrors([]);
         setFormData({
             airline_id: airlines[0]?.id || '',
             flight_number: '1T-808',
@@ -78,7 +97,7 @@ export default function AdminFlightsPage() {
     const handleFormSubmit = async (e) => {
         e.preventDefault();
         setSubmitting(true);
-        setError('');
+        setFormErrors([]);
         try {
             if (editingFlight) {
                 await api.adminUpdateFlight(editingFlight.id, formData);
@@ -91,7 +110,10 @@ export default function AdminFlightsPage() {
             loadData();
             setTimeout(() => setSuccessMsg(''), 3000);
         } catch (err) {
-            setError(err.message || 'Gagal menyimpan penerbangan.');
+            const messages = Object.values(err.errors || {}).flat().filter(Boolean);
+            setFormErrors(messages.length > 0
+                ? [...new Set(messages)]
+                : [err.message || 'Gagal menyimpan penerbangan.']);
         } finally {
             setSubmitting(false);
         }
@@ -232,12 +254,14 @@ export default function AdminFlightsPage() {
                 {/* Modal Form Tambah / Edit */}
                 {modalOpen && (
                     <div className="fixed inset-0 z-50 bg-sky-950/50 backdrop-blur-xs flex items-center justify-center p-4">
-                        <div className="bg-cloud-0 rounded-2xl max-w-lg w-full p-6 border border-cloud-200 shadow-xl max-h-[90vh] overflow-y-auto">
+                        <div role="dialog" aria-modal="true" aria-labelledby="flight-form-title" className="bg-cloud-0 rounded-2xl max-w-lg w-full p-6 border border-cloud-200 shadow-xl max-h-[90vh] overflow-y-auto">
                             <div className="flex items-center justify-between pb-3 border-b border-cloud-100 mb-4">
-                                <h3 className="font-bold text-base text-sky-950 font-display">
+                                <h3 id="flight-form-title" className="font-bold text-base text-sky-950 font-display">
                                     Tambah Jadwal Penerbangan Baru
                                 </h3>
                                 <button
+                                    type="button"
+                                    aria-label="Tutup formulir penerbangan"
                                     onClick={() => setModalOpen(false)}
                                     className="text-cloud-400 hover:text-sky-950 p-1"
                                 >
@@ -246,6 +270,14 @@ export default function AdminFlightsPage() {
                             </div>
 
                             <form onSubmit={handleFormSubmit} className="space-y-4 text-xs">
+                                {formErrors.length > 0 && (
+                                    <div ref={formErrorRef} tabIndex={-1} role="alert" className="p-3 bg-stop-bg border border-stop/30 text-stop rounded-lg focus-visible:outline-2 focus-visible:outline-stop">
+                                        <p className="font-semibold">Jadwal belum tersimpan.</p>
+                                        <ul className="mt-1 list-disc pl-4 space-y-1">
+                                            {formErrors.map((message) => <li key={message}>{message}</li>)}
+                                        </ul>
+                                    </div>
+                                )}
                                 <div className="grid grid-cols-2 gap-3">
                                     <div>
                                         <label className="block font-semibold text-cloud-700 mb-1">Maskapai</label>
@@ -452,4 +484,3 @@ export default function AdminFlightsPage() {
         </AdminLayout>
     );
 }
-
